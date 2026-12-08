@@ -311,6 +311,14 @@ uv run python manage.py change_tenant_status --tenant-slug assessoria-alfa --sta
 uv run python manage.py change_tenant_status --tenant-slug assessoria-alfa --status ACTIVE
 ```
 
+Os quatro comandos de mutação aceitam `--actor-ref operator-001`. Esse valor é
+uma referência operacional declarada: os eventos registram `actor_ref` e
+`actor_verified=false`, sem atribuir autenticação ou permissões. Sem o argumento,
+`actor_ref` é null. Use um identificador técnico de 1 a 100 caracteres ASCII
+(letras, números, ponto, underscore, dois-pontos ou hífen; primeiro alfanumérico),
+sem dados pessoais, tokens ou credenciais. A referência vale somente durante o
+comando e é preservada nos eventos adiados até o commit e nas rejeições.
+
 Substitua `<UUID>` pelo ID exibido no cadastro/listagem. Em Docker Compose:
 
 ```sh
@@ -326,7 +334,8 @@ Todos os cinco comandos também funcionam trocando o prefixo `uv run python` por
 `docker compose exec api python`. Erros esperados viram CommandError (saída 1);
 sucesso retorna 0. A CLI exige acesso operacional autorizado ao ambiente:
 `--tenant-slug` é escopo de dados, não identidade autenticada. Não existe ator
-verificado na CLI atual. Eventos estruturados JSON vão para `negocia.tenancy`;
+verificado na CLI atual; `--actor-ref` é apenas declarado. Eventos estruturados
+JSON vão para `negocia.tenancy`;
 o logger já emite em INFO no console. Sucessos são emitidos apenas após commit;
 configure coleta e retenção no ambiente. Não há tabela de auditoria, payloads de
 entrada ou credenciais nos eventos.

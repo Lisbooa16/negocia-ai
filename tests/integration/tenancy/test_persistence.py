@@ -190,3 +190,73 @@ def test_rollback_discards_success_events(data, caplog, django_capture_on_commit
                 raise RuntimeError("Synthetic rollback")
     assert not caplog.records
     assert tenants.get_by_id(first.id).status == TenantStatus.ACTIVE
+
+
+@pytest.mark.parametrize("kind", ["tenant", "creditor"])
+def test_existing_reference_does_not_mask_unrelated_integrity_error(data, kind):
+    tenants, creditors, first, _, creditor = data
+    manager = models.Tenant.objects if kind == "tenant" else models.Creditor.objects
+    error = IntegrityError("Synthetic unrelated constraint failure")
+    with patch.object(manager, "create", side_effect=error):
+        with pytest.raises(IntegrityError) as raised:
+            if kind == "tenant":
+                tenants.create(first)
+            else:
+                creditors.create(creditor)
+    assert raised.value is error
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["create_tenant", "create_creditor", "change_tenant_status", "change_creditor_status"],
+)
+def test_declared_actor_on_mutation_events(
+    data, command, caplog, django_capture_on_commit_callbacks
+):
+    _, _, first, _, creditor = data
+    options = {
+        "create_tenant": {"name": "Gamma", "slug": "gamma"},
+        "create_creditor": {
+            "tenant_slug": first.slug,
+            "external_reference": "new",
+            "legal_name": "Bank",
+        },
+        "change_tenant_status": {"tenant_slug": first.slug, "status": "SUSPENDED"},
+        "change_creditor_status": {
+            "tenant_slug": first.slug,
+            "creditor_id": creditor.id,
+            "status": "INACTIVE",
+        },
+    }[command]
+    with caplog.at_level("INFO", logger="negocia.tenancy"):
+        with django_capture_on_commit_callbacks(execute=False) as callbacks:
+            call_command(command, actor_ref="operator-001", stdout=StringIO(), **options)
+        # Context has been reset before deferred commit callbacks run.
+        for callback in callbacks:
+            callback()
+    payload = json.loads(caplog.records[-1].message)
+    assert payload["actor_ref"] == "operator-001"
+    assert payload["actor_verified"] is False
+    assert payload["result"] == "success"
+
+
+def test_actor_on_rejection_and_no_leak_between_commands(data, caplog):
+    from modules.tenancy.infrastructure.audit import event
+
+    with caplog.at_level("INFO", logger="negocia.tenancy"):
+        with pytest.raises(CommandError):
+            call_command("create_tenant", name="Duplicate", slug="alfa", actor_ref="operator-001")
+        assert all(
+            json.loads(record.message)["actor_ref"] == "operator-001" for record in caplog.records
+        )
+        event("synthetic.check", None, None, "rejected")
+    payload = json.loads(caplog.records[-1].message)
+    assert payload["actor_ref"] is None
+    assert payload["actor_verified"] is False
+
+
+@pytest.mark.parametrize("actor_ref", ["", "x" * 101, "operator\nforged", "operator@example.test"])
+def test_invalid_actor_ref_is_rejected_before_mutation(actor_ref):
+    with pytest.raises(CommandError):
+        call_command("create_tenant", name="Gamma", slug="gamma", actor_ref=actor_ref)
+    assert not models.Tenant.objects.filter(slug="gamma").exists()

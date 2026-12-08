@@ -13,7 +13,7 @@ class Tenant(models.Model):
     slug = models.SlugField(max_length=100, unique=True)
     status = models.CharField(
         max_length=9,
-        default=TenantStatus.ACTIVE,
+        default=TenantStatus.ACTIVE.value,
         choices=[(x.value, x.value) for x in TenantStatus],
     )
     created_at = models.DateTimeField()
@@ -36,7 +36,7 @@ class Creditor(models.Model):
     display_name = models.CharField(max_length=255, blank=True, default="")
     status = models.CharField(
         max_length=8,
-        default=CreditorStatus.ACTIVE,
+        default=CreditorStatus.ACTIVE.value,
         choices=[(x.value, x.value) for x in CreditorStatus],
     )
     created_at = models.DateTimeField()

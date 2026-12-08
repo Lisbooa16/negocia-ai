@@ -11,7 +11,7 @@ from modules.tenancy.application.use_cases.create_tenant import CreateTenant
 from modules.tenancy.application.use_cases.list_creditors import ListCreditors
 from modules.tenancy.domain.enums import CreditorStatus, TenantStatus
 from modules.tenancy.domain.exceptions import TenancyError
-from modules.tenancy.infrastructure.audit import event
+from modules.tenancy.infrastructure.audit import event, operational_actor, validate_actor_ref
 from modules.tenancy.infrastructure.repositories.django_creditor_repository import (
     DjangoCreditorRepository,
 )
@@ -24,6 +24,12 @@ class OperationalCommand(BaseCommand):
     action: str = ""
 
     def add_arguments(self, parser: ArgumentParser) -> None:
+        if self.action != "list_creditors":
+            parser.add_argument(
+                "--actor-ref",
+                type=validate_actor_ref,
+                help="Declared operational identifier; does not authenticate the operator",
+            )
         if self.action == "create_tenant":
             parser.add_argument("--name", required=True)
             parser.add_argument("--slug", required=True)
@@ -44,6 +50,13 @@ class OperationalCommand(BaseCommand):
             )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        try:
+            with operational_actor(options.get("actor_ref")):
+                self._execute(**options)
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
+
+    def _execute(self, **options: Any) -> None:
         tenants, creditors = DjangoTenantRepository(), DjangoCreditorRepository()
         tenant_id = None
         try:

@@ -12,6 +12,7 @@ from modules.tenancy.domain.exceptions import (
 from modules.tenancy.infrastructure.audit import event
 from modules.tenancy.infrastructure.django import models
 
+from .integrity import is_unique_violation
 from .mapping import creditor_entity, tenant_entity
 
 
@@ -39,9 +40,11 @@ class DjangoCreditorRepository:
                 )
                 event("creditor.create", creditor.tenant_id, creditor.id)
         except IntegrityError as exc:
-            if models.Creditor.objects.filter(
-                tenant_id=creditor.tenant_id, external_reference=creditor.external_reference
-            ).exists():
+            if is_unique_violation(
+                exc,
+                "tenancy_creditor_reference_unique",
+                "tenancy_creditor.tenant_id, tenancy_creditor.external_reference",
+            ):
                 event("creditor.create", creditor.tenant_id, creditor.id, "duplicate")
                 raise DuplicateReferenceError(
                     "External reference already exists in tenant"

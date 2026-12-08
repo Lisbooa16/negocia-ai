@@ -5,8 +5,6 @@ import uuid
 import django.db.models.deletion
 from django.db import migrations, models
 
-import modules.tenancy.domain.enums
-
 
 class Migration(migrations.Migration):
     initial = True
@@ -29,7 +27,7 @@ class Migration(migrations.Migration):
                     "status",
                     models.CharField(
                         choices=[("ACTIVE", "ACTIVE"), ("SUSPENDED", "SUSPENDED")],
-                        default=modules.tenancy.domain.enums.TenantStatus["ACTIVE"],
+                        default="ACTIVE",
                         max_length=9,
                     ),
                 ),
@@ -61,7 +59,7 @@ class Migration(migrations.Migration):
                     "status",
                     models.CharField(
                         choices=[("ACTIVE", "ACTIVE"), ("INACTIVE", "INACTIVE")],
-                        default=modules.tenancy.domain.enums.CreditorStatus["ACTIVE"],
+                        default="ACTIVE",
                         max_length=8,
                     ),
                 ),

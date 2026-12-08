@@ -8,6 +8,7 @@ from modules.tenancy.domain.exceptions import DuplicateSlugError, TenantNotFound
 from modules.tenancy.infrastructure.audit import event
 from modules.tenancy.infrastructure.django import models
 
+from .integrity import is_unique_violation
 from .mapping import tenant_entity
 
 
@@ -25,7 +26,7 @@ class DjangoTenantRepository:
                 )
                 event("tenant.create", tenant.id, tenant.id)
         except IntegrityError as exc:
-            if models.Tenant.objects.filter(slug=tenant.slug).exists():
+            if is_unique_violation(exc, "tenancy_tenant_slug_key", "tenancy_tenant.slug"):
                 event("tenant.create", tenant.id, tenant.id, "duplicate")
                 raise DuplicateSlugError("Slug already exists") from exc
             raise

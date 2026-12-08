@@ -36,14 +36,29 @@ Constraints PostgreSQL asseguram slug único, referência composta única, FK e
 status válidos. O índice (tenant_id, status) atende os filtros operacionais; o
 índice da FK é desativado porque os dois índices compostos já começam por tenant.
 IntegrityError de duplicidade é traduzido após rollback do savepoint, mantendo
-utilizável a transação externa; violações inesperadas não são mascaradas.
+utilizável a transação externa. A tradução exige SQLSTATE 23505 e o nome exato
+da constraint no diagnóstico do psycopg; não consulta a existência de registros
+para inferir a causa. No SQLite de bootstrap, exige o código de violação UNIQUE
+e as colunas exatas. Violações de outras constraints continuam como IntegrityError.
 
 Entidades são resultados tipados dos casos de uso; não criamos DTOs duplicados.
 Management commands compõem ports e implementações, sem endpoints novos.
 Eventos JSON registram ação, tenant_id, resource_id, resultado e timestamp;
 sucessos são emitidos por on_commit, rejeições operacionais pela CLI. Não existe
 ator autenticado nos comandos; não inferimos identidade de parâmetros da CLI.
-A infraestrutura de execução pode adicionar identidade verificada futuramente.
+Os comandos de mutação aceitam `--actor-ref`, identificador técnico opcional
+declarado pelo operador, limitado a 100 caracteres ASCII sem espaços ou controles.
+Os eventos incluem actor_ref (null se ausente) e actor_verified=false. Um
+ContextVar na infraestrutura mantém esse contexto isolado por execução, sem
+alterar entidades ou ports; o token é restaurado mesmo em falhas. O payload é
+capturado antes de agendar on_commit para preservar a referência após o término
+do comando. Identidade verificada exige autenticação futura e não pode ser
+ativada por argumento da CLI.
+
+A migration inicial de tenancy usa defaults literais, sem importar enums vivos
+do domínio. A substituição de defaults enum por suas strings equivalentes não
+altera o schema nem exige reaplicação em bancos já migrados. A migration inicial
+do User permanece intacta.
 
 ## Alternativas consideradas
 
@@ -66,4 +81,5 @@ concorrentes exigem PostgreSQL real, conexões independentes e sincronização p
 barreira/observação de lock em pg_stat_activity, sem sleeps como prova de bloqueio.
 Logs são provisórios, não uma trilha persistente de auditoria (NEG-20), e dependem
 da coleta e retenção configuradas no ambiente. O logger de tenancy emite INFO no
-console por padrão, sem identidade de ator declarada ou verificada nesta etapa.
+console por padrão. A referência declarada do ator não estabelece identidade
+verificada, autorização ou responsabilidade comprovada.
