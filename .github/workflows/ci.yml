@@ -84,3 +84,45 @@ jobs:
               f.write(f"- Errors: {errors}\n")
               f.write(f"- Skipped: {skipped}\n")
           PY
+
+  docker:
+    name: Docker Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      POSTGRES_PASSWORD: ci-test-password
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Validate Docker Compose
+        run: docker compose config --quiet
+
+      - name: Build and start containers
+        run: docker compose up --build --wait --wait-timeout 120
+
+      - name: Check application health
+        run: curl --fail --show-error http://localhost:8000/health/live/
+
+      - name: Verify non-root user
+        run: docker compose exec -T api sh -c 'test "$(id -u)" -ne 0'
+
+      - name: Verify PostgreSQL connection
+        run: |
+          docker compose exec -T api python manage.py shell -c \
+            "from django.conf import settings; from django.db import connection; assert settings.DATABASES['default']['HOST'] == 'postgres'; connection.ensure_connection()"
+
+      - name: Verify Redis connection
+        run: |
+          docker compose exec -T api python manage.py shell -c \
+            "from django.conf import settings; from django.core.cache import cache; assert settings.CACHES['default']['LOCATION'] == 'redis://redis:6379/0'; cache.set('ci-smoke', 'ok', 30); assert cache.get('ci-smoke') == 'ok'; cache.delete('ci-smoke')"
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down --volumes --remove-orphans

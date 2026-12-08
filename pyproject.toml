@@ -10,6 +10,7 @@ dependencies = [
     "djangorestframework>=3.16,<4",
     "drf-spectacular>=0.30.0",
     "psycopg[binary]>=3.2,<4",
+    "redis>=5,<8",
 ]
 
 [dependency-groups]

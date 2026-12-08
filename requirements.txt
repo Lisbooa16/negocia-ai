@@ -2,6 +2,8 @@
 #    uv export --no-dev --format requirements-txt --no-hashes --output-file requirements.txt
 asgiref==3.13.0
     # via django
+async-timeout==5.0.1
+    # via redis
 attrs==26.1.0
     # via
     #   jsonschema
@@ -31,6 +33,8 @@ psycopg-binary==3.3.10 ; implementation_name != 'pypy'
     # via psycopg
 pyyaml==6.0.4
     # via drf-spectacular
+redis==7.4.1
+    # via negocia-ai
 referencing==0.37.0
     # via
     #   jsonschema
