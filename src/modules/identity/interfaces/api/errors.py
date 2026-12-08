@@ -2,6 +2,7 @@ from django.http import JsonResponse
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
 
+from modules.audit.domain.exceptions import AuditUnavailableError, AuditValidationError
 from modules.identity.domain.exceptions import (
     AccessDeniedError,
     InvalidCredentialsError,
@@ -9,6 +10,7 @@ from modules.identity.domain.exceptions import (
     LoginUnavailableError,
 )
 from modules.identity.infrastructure.security.audit import security_event
+from modules.tenancy.application.tenant_context import TenantContext
 from modules.tenancy.domain.exceptions import (
     CreditorNotFoundError,
     DuplicateReferenceError,
@@ -18,11 +20,39 @@ from modules.tenancy.domain.exceptions import (
 )
 
 
+def authorized_audit_tenant(request):
+    # Set by the HTTP adapter only after authorized_operation yields its validated
+    # context (including locked revalidation for writes). Never reconstruct from URL.
+    selected = getattr(request, "authorized_tenant_context", None)
+    if (
+        isinstance(selected, TenantContext)
+        and request.user.is_authenticated
+        and selected.actor_id == request.user.pk
+    ):
+        return selected.tenant_id
+    return None
+
+
 def exception_handler(exc, context):
+    if isinstance(exc, AuditUnavailableError) and context["request"].method in ("POST", "PATCH"):
+        request = context["request"]
+        action = (
+            "auth.login"
+            if request.path.endswith("/auth/login/")
+            else ("creditor.create" if request.method == "POST" else "creditor.update")
+        )
+        security_event(
+            action,
+            actor_id=request.user.pk if request.user.is_authenticated else None,
+            result="persistence_failure",
+            tenant_id=authorized_audit_tenant(request),
+        )
     if isinstance(exc, AccessDeniedError):
         security_event("access.denied", actor_id=context["request"].user.pk, result=exc.reason)
         return Response({"code": "permission_denied", "detail": "Permission denied."}, status=403)
     mapping = (
+        (AuditUnavailableError, 503, "audit_unavailable", "Audit temporarily unavailable."),
+        (AuditValidationError, 400, "invalid_payload", "Invalid audit query."),
         (InvalidCredentialsError, 403, "invalid_credentials", "Invalid credentials."),
         (LoginUnavailableError, 503, "login_unavailable", "Login temporarily unavailable."),
         (LoginLimitedError, 429, "login_limited", "Too many login attempts."),
@@ -35,12 +65,41 @@ def exception_handler(exc, context):
     for kind, status, code, detail in mapping:
         if isinstance(exc, kind):
             if isinstance(exc, CreditorNotFoundError):
-                security_event("access.denied", actor_id=context["request"].user.pk, result="scope")
+                security_event(
+                    "access.denied",
+                    actor_id=context["request"].user.pk,
+                    result="scope",
+                    tenant_id=authorized_audit_tenant(context["request"]),
+                )
+            if isinstance(exc, (TenantNotFoundError, TenantSuspendedError)):
+                security_event(
+                    "access.denied", actor_id=context["request"].user.pk, result="membership"
+                )
+            if isinstance(exc, (DuplicateReferenceError, InvalidAttributesError)):
+                action = (
+                    "creditor.create" if context["request"].method == "POST" else "creditor.update"
+                )
+                security_event(
+                    action,
+                    actor_id=context["request"].user.pk,
+                    result="duplicate" if isinstance(exc, DuplicateReferenceError) else "rejected",
+                    tenant_id=authorized_audit_tenant(context["request"]),
+                )
             headers = (
                 {"Retry-After": str(exc.retry_after)} if isinstance(exc, LoginLimitedError) else {}
             )
             return Response({"code": code, "detail": detail}, status=status, headers=headers)
     response = drf_exception_handler(exc, context)
+    if response is not None and response.status_code == 403:
+        request = context["request"]
+        actor = request.user.pk if request.user.is_authenticated else None
+        security_event(
+            "access.denied",
+            actor_id=actor,
+            result="csrf"
+            if "CSRF" in str(getattr(exc, "detail", ""))
+            else ("anonymous" if actor is None else "membership"),
+        )
     if response is not None:
         code = "invalid_payload" if response.status_code == 400 else "permission_denied"
         if response.status_code not in (400, 403):
@@ -55,6 +114,12 @@ def exception_handler(exc, context):
 
 
 def csrf_failure(request, reason=""):
+    actor = getattr(request, "user", None)
+    security_event(
+        "access.denied",
+        actor_id=actor.pk if actor and actor.is_authenticated else None,
+        result="csrf",
+    )
     return JsonResponse(
         {"code": "permission_denied", "detail": "CSRF verification failed."}, status=403
     )

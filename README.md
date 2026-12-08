@@ -620,3 +620,63 @@ Detalhes: [ADR-007](docs/adr/ADR-007-session-authentication-and-tenant-rbac.md) 
 [entrega NEG-18](docs/NEG-18-entrega.md). Sessões requerem banco disponível;
 Redis indisponível bloqueia novos logins, sem invalidar sessões existentes.
 Sem RLS, acesso privilegiado ORM/SQL ainda pode ignorar contratos de isolamento.
+
+
+## NEG-20 ? Auditoria persistente
+
+O m?dulo `modules.audit` mant?m a trilha de seguran?a/administra??o no PostgreSQL.
+Eventos imut?veis incluem identidade verificada ou refer?ncia CLI declarada, tenant
+autorizado, a??o, resultado, motivo t?cnico, alvo e correla??o. Login/logout s?o globais;
+nega??es sem contexto comprovado tamb?m s?o globais. N?o h? consulta HTTP global.
+
+Sucesso administrativo e auditoria s?o gravados na mesma transa??o. Falha obrigat?ria
+reverte a altera??o e retorna 503 (`audit_unavailable`). Login salva sess?o e evento
+juntos e publica o cookie ap?s commit. Logout continua revogando a sess?o se a auditoria
+falhar. Altera??es idempotentes sem mudan?a n?o criam outro evento de altera??o.
+`X-Correlation-ID` ? gerado pelo servidor em cada resposta; o header do cliente ? ignorado.
+Comandos existentes (`create_tenant`, `change_tenant_status`, `create_creditor`,
+`change_creditor_status`, `bootstrap_tenant_manager`) tamb?m possuem correla??o.
+`--actor-ref operator-001` ? apenas uma refer?ncia t?cnica n?o verificada, sem dados pessoais.
+
+Exemplo sint?tico de evento (campos selecionados):
+
+```json
+{"action":"creditor.create","outcome":"SUCCESS","actor_id":42,"actor_verified":true,"reason_code":null}
+```
+
+Ap?s autenticar pela sess?o existente, um Manager ativo pode consultar:
+
+```bash
+curl --cookie cookies.txt   'http://localhost:8000/api/v1/tenants/00000000-0000-0000-0000-000000000001/audit-events/?action=creditor.create&outcome=SUCCESS&limit=20&offset=0'
+```
+
+Filtros: `action`, `outcome`, `occurred_from`, `occurred_to` (ISO 8601 com timezone,
+inclusive). Intervalos invertidos/campos desconhecidos retornam 400. `limit`: 1?100,
+padr?o 20; `offset`: >=0, padr?o 0. Resposta: `count`, `limit`, `offset`, `results`.
+Ordem: `occurred_at DESC, id DESC`. Somente eventos do tenant autorizado; respostas
+omitem `actor_ref` e metadata. Operator e superuser sem Membership recebem 403.
+PATCH/PUT/DELETE n?o s?o suportados. Sucessos e erros da consulta incluem pol?tica
+`private, no-store, no-cache, must-revalidate, max-age=0` contra cache. Schema/Swagger
+preservam as restri??es de produ??o. Falhas de neg?cio e de escopo ap?s autoriza??o
+conservam o tenant validado, sem identificar recursos externos; a URL sozinha
+n?o estabelece esse contexto.
+
+Metadata aceita apenas `source` com enum `HTTP`, `CLI`, `INTERNAL`; os adapters
+existentes usam `INTERNAL`. Senhas, cookies, tokens, CPF e strings livres n?o s?o aceitos.
+N?o h? novas configura??es obrigat?rias ou servi?o adicional. Aplicar `uv run python
+manage.py migrate` antes de servir a vers?o. Indisponibilidade ? registrada pelo logger
+`negocia.audit` com c?digo controlado e correla??o, sem detalhes brutos da exce??o.
+
+Testes (usar PostgreSQL/Redis exclusivos de teste nas vari?veis j? existentes):
+
+```bash
+uv run pytest tests/unit/audit
+uv run pytest tests/integration/audit
+uv run pytest --cov=src --cov-branch
+```
+
+Append-only descreve os fluxos normais da aplica??o; administradores do banco ainda
+podem alterar dados. Recomenda-se separar credenciais de migration e restringir o role
+runtime a SELECT/INSERT na tabela de auditoria. Reten??o, acesso a backups, investiga??o
+e descarte exigem pol?tica aprovada; n?o h? purge autom?tico nem garantia WORM/LGPD.
+Detalhes, cat?logo, limita??es e integra??o NEG-19: [ADR-008](docs/adr/ADR-008-persistent-security-and-administrative-audit-trail.md).

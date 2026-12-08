@@ -55,6 +55,8 @@ def test_http_never_uses_operational_authorization(source_root):
 @pytest.mark.parametrize(
     "path,source",
     [
+        ("modules/audit/domain/entities.py", "from django.db import models"),
+        ("modules/audit/application/query.py", "from ..infrastructure import service"),
         ("modules/tenancy/domain/entities.py", "from django.db import models"),
         ("modules/tenancy/domain/entities.py", "from ..application import ports"),
         ("modules/tenancy/application/use_cases/list.py", "from django.db import connection"),
@@ -75,6 +77,11 @@ def test_forbidden_imports_are_detected(path, source):
 @pytest.mark.parametrize(
     "path,source",
     [
+        ("modules/audit/domain/entities.py", "from dataclasses import dataclass"),
+        (
+            "modules/audit/application/query.py",
+            "from modules.tenancy.application.tenant_context import TenantContext",
+        ),
         ("modules/tenancy/domain/entities.py", "from uuid import UUID"),
         (
             "modules/tenancy/application/use_cases/list.py",

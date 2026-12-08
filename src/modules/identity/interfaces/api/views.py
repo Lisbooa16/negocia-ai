@@ -1,5 +1,8 @@
+from django.conf import settings
 from django.contrib.auth import logout
+from django.db import transaction
 from django.middleware.csrf import get_token
+from django.utils.cache import patch_vary_headers
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
@@ -8,6 +11,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from modules.audit.domain.exceptions import AuditUnavailableError
 from modules.identity.application.use_cases.authenticate_user import AuthenticateUser
 from modules.identity.domain.exceptions import (
     InvalidCredentialsError,
@@ -88,13 +92,40 @@ class LoginView(APIView):
                 serializer.validated_data["password"],
                 request.META.get("REMOTE_ADDR", "unknown"),
             )
-            authentication.establish_session(request, identity)
+            previous_session_key = request.session.session_key
+            try:
+                with transaction.atomic():
+                    authentication.establish_session(request, identity)
+                    request.session.save()
+                    security_event("auth.login", actor_id=identity.user_id)
+                # Session was saved with the event. Prevent a second response-phase write.
+                request.session.modified = False
+            except AuditUnavailableError:
+                if previous_session_key:
+                    request.session.delete(previous_session_key)
+                logout(request)
+                raise
         except (InvalidCredentialsError, LoginLimitedError, LoginUnavailableError) as exc:
-            result = "limited" if isinstance(exc, LoginLimitedError) else "rejected"
+            result = (
+                "limited"
+                if isinstance(exc, LoginLimitedError)
+                else ("unavailable" if isinstance(exc, LoginUnavailableError) else "rejected")
+            )
             security_event("auth.login", result=result)
             raise
-        security_event("auth.login", actor_id=identity.user_id)
-        return Response({"username": identity.username, "authenticated": True})
+        response = Response({"username": identity.username, "authenticated": True})
+        response.set_cookie(
+            settings.SESSION_COOKIE_NAME,
+            request.session.session_key,
+            max_age=request.session.get_expiry_age(),
+            domain=settings.SESSION_COOKIE_DOMAIN,
+            path=settings.SESSION_COOKIE_PATH,
+            secure=settings.SESSION_COOKIE_SECURE,
+            httponly=settings.SESSION_COOKIE_HTTPONLY,
+            samesite=settings.SESSION_COOKIE_SAMESITE,  # type: ignore[arg-type]
+        )
+        patch_vary_headers(response, ("Cookie",))
+        return response
 
 
 @method_decorator(never_cache, name="dispatch")

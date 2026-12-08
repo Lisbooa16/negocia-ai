@@ -58,7 +58,6 @@ class DjangoCreditorRepository:
                 "tenancy_creditor_reference_unique",
                 "tenancy_creditor.tenant_id, tenancy_creditor.external_reference",
             ):
-                event("creditor.create", creditor.tenant_id, creditor.id, "duplicate")
                 raise DuplicateReferenceError(
                     "External reference already exists in tenant"
                 ) from exc
@@ -106,7 +105,12 @@ class DjangoCreditorRepository:
                 creditor_scope(context).filter(pk=creditor_id).update(
                     status=changed.status, updated_at=changed.updated_at
                 )
-            event("creditor.change_status", context.tenant_id, creditor_id)
+                event(
+                    "creditor.change_status",
+                    context.tenant_id,
+                    creditor_id,
+                    actor_id=context.actor_id,
+                )
             return changed
 
     def list_page(

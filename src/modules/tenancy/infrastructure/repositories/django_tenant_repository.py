@@ -27,7 +27,6 @@ class DjangoTenantRepository:
                 event("tenant.create", tenant.id, tenant.id)
         except IntegrityError as exc:
             if is_unique_violation(exc, "tenancy_tenant_slug_key", "tenancy_tenant.slug"):
-                event("tenant.create", tenant.id, tenant.id, "duplicate")
                 raise DuplicateSlugError("Slug already exists") from exc
             raise
         return tenant
@@ -55,5 +54,5 @@ class DjangoTenantRepository:
                 models.Tenant.objects.filter(pk=tenant_id).update(
                     status=changed.status, updated_at=changed.updated_at
                 )
-            event("tenant.change_status", tenant_id, tenant_id)
+                event("tenant.change_status", tenant_id, tenant_id)
             return changed

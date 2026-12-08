@@ -270,7 +270,7 @@ def test_actor_on_rejection_and_no_leak_between_commands(data, caplog):
         assert all(
             json.loads(record.message)["actor_ref"] == "operator-001" for record in caplog.records
         )
-        event("synthetic.check", None, None, "rejected")
+        event("tenant.create", None, None, "rejected")
     payload = json.loads(caplog.records[-1].message)
     assert payload["actor_ref"] is None
     assert payload["actor_verified"] is False

@@ -38,6 +38,7 @@ class CreditorListView(APIView):
         with authorized_operation(
             request.user.pk, tenant_id, "creditor:list", write=False
         ) as context:
+            request.authorized_tenant_context = context
             query = PageQuery(data=request.query_params)
             query.is_valid(raise_exception=True)
             params = query.validated_data
@@ -80,6 +81,7 @@ class CreditorListView(APIView):
         with authorized_operation(
             request.user.pk, tenant_id, "creditor:create", write=True
         ) as context:
+            request.authorized_tenant_context = context
             serializer = CreateCreditorRequest(data=request.data)
             serializer.is_valid(raise_exception=True)
             creditor = CreateCreditor(DjangoTenantRepository(), DjangoCreditorRepository()).execute(
@@ -102,6 +104,7 @@ class CreditorDetailView(APIView):
         with authorized_operation(
             request.user.pk, tenant_id, "creditor:read", write=False
         ) as context:
+            request.authorized_tenant_context = context
             row = GetCreditor(DjangoCreditorRepository()).execute(
                 context, self.creditor_uuid(creditor_id)
             )
@@ -117,6 +120,7 @@ class CreditorDetailView(APIView):
         with authorized_operation(
             request.user.pk, tenant_id, "creditor:update", write=True
         ) as context:
+            request.authorized_tenant_context = context
             serializer = UpdateCreditorRequest(data=request.data)
             serializer.is_valid(raise_exception=True)
             row = UpdateCreditor(DjangoTenantRepository(), DjangoCreditorRepository()).execute(
