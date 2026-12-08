@@ -1,19 +1,25 @@
 from typing import Protocol
 from uuid import UUID
 
+from modules.tenancy.application.tenant_context import TenantContext
 from modules.tenancy.domain.entities import Creditor
 from modules.tenancy.domain.enums import CreditorStatus
 
 
 class CreditorRepository(Protocol):
-    """Mutations must atomically lock and validate the owning tenant."""
+    """Require valid scope and an active tenant on every operation.
 
-    def create(self, creditor: Creditor) -> Creditor: ...
-    def get_by_id(self, tenant_id: UUID, creditor_id: UUID) -> Creditor: ...
-    def get_by_external_reference(self, tenant_id: UUID, reference: str) -> Creditor: ...
+    Mutations must atomically lock and revalidate the owning tenant. Missing and
+    out-of-scope resources must have identical not-found behavior. No ORM handles
+    or unscoped operations may escape through this port.
+    """
+
+    def create(self, context: TenantContext, creditor: Creditor) -> Creditor: ...
+    def get_by_id(self, context: TenantContext, creditor_id: UUID) -> Creditor: ...
+    def get_by_external_reference(self, context: TenantContext, reference: str) -> Creditor: ...
     def list_by_tenant(
-        self, tenant_id: UUID, status: CreditorStatus | None = None
+        self, context: TenantContext, status: CreditorStatus | None = None
     ) -> list[Creditor]: ...
     def update_status(
-        self, tenant_id: UUID, creditor_id: UUID, status: CreditorStatus
+        self, context: TenantContext, creditor_id: UUID, status: CreditorStatus
     ) -> Creditor: ...

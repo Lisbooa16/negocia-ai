@@ -287,7 +287,8 @@ O módulo `src/modules/tenancy` separa entidades Python, casos de uso, ports e
 adapters Django. Tenant representa a empresa contratante; Creditor pertence a
 um único tenant. Ambos têm UUID e datas UTC. Tenant inicia ACTIVE e pode ser
 SUSPENDED; Creditor inicia ACTIVE e pode ser INACTIVE. Suspensão preserva dados,
-bloqueia cadastro e alterações operacionais de credores, mas permite leitura.
+bloqueia cadastro e alterações operacionais de credores. Leitura de suspensos
+é exclusiva do caminho administrativo descrito no NEG-17 abaixo.
 Não há exclusão nos casos de uso nem endpoints públicos nesta etapa.
 
 O slug é globalmente único e imutável. A referência externa é única por tenant:
@@ -295,7 +296,7 @@ normalização `strip().casefold()`, ASCII, primeiro caractere alfanumérico e d
 alfanuméricos, ponto, underscore ou hífen, até 100 caracteres. Slugs recebem
 `strip().lower()` e aceitam grupos alfanuméricos separados por hífen simples.
 As entidades validam nomes não vazios de até 255 caracteres. Os ports exigem
-`tenant_id` nas consultas e alterações de credores. Constraints protegem unicidade,
+`TenantContext` explícito em todas as operações de credores (NEG-17). Constraints protegem unicidade,
 FK e status; locks de tenant coordenam suspensão e operações de credores.
 Consulte [ADR-005](docs/adr/ADR-005-shared-database-multi-tenancy.md).
 
@@ -349,8 +350,92 @@ uv run pytest --cov=src --cov-branch
 Configure `TEST_DATABASE_URL` e `TEST_REDIS_URL` com serviços exclusivos conforme
 as instruções de testes acima. Testes unitários usam mocks dos ports sem rede ou
 banco. Integração cobre ORM, constraints, rollback, isolamento e comandos.
-Os quatro cenários concorrentes são executados somente com PostgreSQL real;
+Os cenários concorrentes são executados somente com PostgreSQL real;
 SQLite os marca como skipped. Eles usam conexões independentes, barreiras e
 observação explícita de locks PostgreSQL. O job Backend Validation já fornece
 PostgreSQL 17 e Redis 7.4; quality permanece sem serviços e Docker Smoke Test
 aplica também a nova migration. Não foi modificada a migration do User.
+
+## Isolamento por contexto explícito (NEG-17)
+
+`TenantContext` é imutável e contém um UUID de tenant e `actor_id: int | None`.
+Não contém papel/permissões e não comprova autenticação ou autorização. Ausência,
+UUID cru, string ou contexto estruturalmente inválido são rejeitados antes de
+consultas. Nenhum tenant padrão ou contexto implícito é escolhido.
+
+Exemplo interno de composição, executado em `uv run python manage.py shell`
+após criar um tenant pelos comandos acima (substitua o UUID):
+
+```python
+from modules.tenancy.application.resolve_operational_context import ResolveOperationalContext
+from modules.tenancy.application.use_cases.create_creditor import CreateCreditor
+from modules.tenancy.application.use_cases.list_creditors import ListCreditors
+from modules.tenancy.infrastructure.repositories.django_creditor_repository import (
+    DjangoCreditorRepository,
+)
+from modules.tenancy.infrastructure.repositories.django_tenant_repository import (
+    DjangoTenantRepository,
+)
+
+tenants = DjangoTenantRepository()
+creditors = DjangoCreditorRepository()
+context = ResolveOperationalContext(tenants).execute("<UUID do tenant>")
+created = CreateCreditor(tenants, creditors).execute(context, "banco-a", "Banco A")
+assert created.tenant_id == context.tenant_id
+rows = ListCreditors(tenants, creditors).execute(context)
+found = creditors.get_by_id(context, created.id)
+same = creditors.get_by_external_reference(context, "BANCO-A")
+```
+
+O resolver operacional valida formato antes de consultar, existência e status
+ACTIVE. É restrito a código interno/CLI autorizado pelo ambiente e sempre emite
+actor_id=None. Os casos de uso e repositories revalidam existência/status;
+contexto antigo não autoriza escrita em tenant suspenso. As escritas preservam
+transação, lock do tenant, constraints e eventos após commit. Todas as consultas
+ORM normais passam pelo helper interno `creditor_scope(context)`; os ports não
+expõem QuerySets nem operações genéricas sem escopo. Um credor externo produz o
+mesmo `CreditorNotFoundError` de um credor inexistente. Criação rejeita divergência
+entre entidade e contexto antes de persistir e não há operação para mover tenant.
+
+Os comandos existentes mantêm os mesmos argumentos e saída. Criação e alteração
+de credores resolvem contexto ACTIVE. `list_creditors` é explicitamente uma
+listagem administrativa: usa `ListCreditorsForAdministration` e um port separado,
+somente de leitura, para preservar inspeção de tenants suspensos. Exemplo:
+
+```sh
+uv run python manage.py change_tenant_status --tenant-slug assessoria-alfa --status SUSPENDED
+uv run python manage.py list_creditors --tenant-slug assessoria-alfa --status ACTIVE
+```
+
+Essa leitura permanece limitada ao tenant selecionado. `ListCreditors` normal
+rejeita suspensão; não existe parâmetro de bypass. Todos os comandos dependem de
+acesso operacional ao ambiente, sem inferir permissões Django ou Membership.
+
+```sh
+uv run pytest tests/unit/tenancy tests/unit/test_architecture.py
+uv run pytest tests/integration/tenancy/test_tenant_isolation.py
+uv run pytest tests/integration/tenancy/test_concurrency.py
+```
+
+Use TEST_DATABASE_URL e TEST_REDIS_URL de serviços exclusivos de teste para
+integração real. A matriz cobre listagens A/B, acesso por UUID, referências iguais
+em tenants distintos, escritas externas, entidades divergentes, contextos
+inválidos sem consultas, tenants inexistentes/suspensos, dados intactos após
+rejeição e alternância/concorrência de contextos. O CI Backend Validation usa
+PostgreSQL 17 e Redis 7.4 e executa também os testes de concorrência; a execução
+SQLite local os ignora. Não foram criadas migrations nesta entrega.
+
+O NEG-18 deverá autenticar, verificar tenant/Membership ativa e autorizar a ação
+antes de construir o contexto com a PK do usuário. URLs e headers são apenas
+seletores; o resolver operacional não deve ser ligado a HTTP. O contrato futuro
+prevê 403 sem revelar tenants não autorizados e 404 idêntico para recurso ausente
+ou de outro tenant após autorização. Não há endpoints de negócio nesta entrega.
+
+ORM direto e SQL bruto continuam privilegiados e podem contornar os ports;
+sem RLS não existe garantia absoluta contra código que ignore esses contratos.
+Relacionamentos futuros devem ser resolvidos pelo mesmo contexto e avaliar
+integridade composta no banco. Workers deverão receber e revalidar tenant_id
+explicitamente. Cache futuro usará
+`negocia:{environment}:{tenant_id}:{resource}:{identifier}`, sem substituir a
+fonte de verdade de permissões. Consulte o
+[ADR-006](docs/adr/ADR-006-contexto-explicito-de-tenant.md) para os contratos e riscos.

@@ -24,3 +24,15 @@ class DuplicateSlugError(TenancyError):
 
 class DuplicateReferenceError(TenancyError):
     pass
+
+
+class TenantContextRequiredError(TenancyError):
+    pass
+
+
+class InvalidTenantContextError(TenancyError):
+    pass
+
+
+class TenantScopeViolationError(TenancyError):
+    pass
