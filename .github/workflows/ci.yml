@@ -1,0 +1,86 @@
+name: Backend CI
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+  push:
+    branches:
+      - develop
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Backend Validation
+    runs-on: ubuntu-latest
+
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+
+      - name: Install Python
+        run: uv python install 3.11.1
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Check Python version
+        run: uv run python --version
+
+      - name: Django system check
+        run: uv run python manage.py check
+
+      - name: Run tests
+        run: uv run pytest -v --junitxml=test-results.xml
+
+      - name: Check pending migrations
+        run: |
+          uv run python manage.py makemigrations --check --dry-run
+
+      - name: Validate OpenAPI schema
+        run: |
+          uv run python manage.py spectacular --validate --fail-on-warn
+      
+            - name: Publish test summary
+        if: always()
+        run: |
+          uv run --no-sync python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          report = Path("test-results.xml")
+
+          if not report.exists():
+              print("Test report not available.")
+              raise SystemExit(0)
+
+          root = ET.parse(report).getroot()
+
+          tests = list(root.iter("testcase"))
+          failures = sum(t.find("failure") is not None for t in tests)
+          errors = sum(t.find("error") is not None for t in tests)
+          skipped = sum(t.find("skipped") is not None for t in tests)
+          passed = len(tests) - failures - errors - skipped
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("## Test Results\n\n")
+              f.write(f"- Total: {len(tests)}\n")
+              f.write(f"- Passed: {passed}\n")
+              f.write(f"- Failed: {failures}\n")
+              f.write(f"- Errors: {errors}\n")
+              f.write(f"- Skipped: {skipped}\n")
+          PY
