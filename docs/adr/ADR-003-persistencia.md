@@ -1,4 +1,4 @@
-# ADR-003: Persist?ncia
+# ADR-003: Persistência
 
 Status: aceito
 
@@ -6,12 +6,12 @@ Data: 2026-12-08
 
 ## Contexto
 
-Precisamos de armazenamento relacional e de uma identidade extens?vel antes das primeiras migra??es.
+Precisamos de armazenamento relacional e de uma identidade extensível antes das primeiras migrações.
 
-## Decis?o
+## Decisão
 
-Adotar PostgreSQL em produ??o via Django ORM e psycopg. SQLite serve somente ao bootstrap local e testes atuais. User customizado m?nimo em identity ? criado em 0001_initial. Persistir instantes em UTC com USE_TZ; converter datas comerciais para America/Sao_Paulo explicitamente.
+Adotar PostgreSQL em produção via Django ORM e psycopg. SQLite serve somente ao bootstrap local e testes atuais. User customizado mínimo em identity é criado em 0001_initial. Persistir instantes em UTC com USE_TZ; converter datas comerciais para America/Sao_Paulo explicitamente.
 
-## Consequ?ncias
+## Consequências
 
-Segredos e URL do banco v?m do ambiente. Migra??es fazem parte do reposit?rio. Conex?o, comportamento e integra??o completa PostgreSQL ser?o validados em NEG-13; SQLite n?o demonstra essa compatibilidade.
+Segredos e URL do banco vêm do ambiente. Migrações fazem parte do repositório. Conexão, comportamento e integração completa PostgreSQL serão validados em NEG-13; SQLite não demonstra essa compatibilidade.

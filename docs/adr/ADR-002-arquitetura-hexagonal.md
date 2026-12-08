@@ -6,12 +6,12 @@ Data: 2026-12-08
 
 ## Contexto
 
-Regras de neg?cio precisam permanecer independentes de frameworks e detalhes de persist?ncia.
+Regras de negócio precisam permanecer independentes de frameworks e detalhes de persistência.
 
-## Decis?o
+## Decisão
 
-Domain usa Python puro. Application declara portas e orquestra casos de uso. Infrastructure implementa portas e ORM. Interfaces exp?e HTTP. Depend?ncias apontam para dentro; a composi??o ocorre na borda.
+Domain usa Python puro. Application declara portas e orquestra casos de uso. Infrastructure implementa portas e ORM. Interfaces expõe HTTP. Dependências apontam para dentro; a composição ocorre na borda.
 
-## Consequ?ncias
+## Consequências
 
-N?o criar classes ou camadas vazias. Modelos ORM pertencem ? infraestrutura e n?o devem ser usados como entidades de dom?nio. Imports das camadas ser?o verificados por testes.
+Não criar classes ou camadas vazias. Modelos ORM pertencem à infraestrutura e não devem ser usados como entidades de domínio. Imports das camadas serão verificados por testes.
