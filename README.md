@@ -42,7 +42,7 @@ Copy-Item .env.example .env
 # Edite .env e substitua POSTGRES_PASSWORD por uma senha local.
 docker compose config --quiet
 docker compose build
-docker compose up --build -d
+docker compose up --build --wait --wait-timeout 120
 docker compose ps
 curl.exe --fail http://localhost:8000/health/live/
 docker compose logs -f api postgres redis
@@ -67,7 +67,7 @@ nenhuma migração roda automaticamente ao iniciar.
 Para reconstruir após mudar dependências ou o Dockerfile, reiniciar e parar:
 
 ```powershell
-docker compose up --build -d
+docker compose up --build --wait --wait-timeout 120
 docker compose restart
 docker compose stop
 docker compose start
@@ -77,6 +77,18 @@ docker compose down
 Alterações em `src` recarregam automaticamente. Para adicionar dependências,
 use `uv add pacote`, versione `pyproject.toml` e `uv.lock` e reconstrua a imagem.
 As ferramentas de teste continuam disponíveis no ambiente `uv` do host.
+
+`--wait` mantém os serviços em segundo plano e aguarda todos ficarem saudáveis
+antes de retornar, evitando executar o curl durante a inicialização da API.
+Os mounts de código são somente leitura; gere arquivos de migração pelo host
+com `uv run python manage.py makemigrations`, usando o ambiente local descrito
+acima (SQLite por padrão). A aplicação das migrações e sua validação com
+PostgreSQL ficam em NEG-13.
+
+O job **Docker Smoke Test** do CI valida o Compose, constrói e inicia os serviços,
+verifica liveness, usuário não root e conexões com PostgreSQL e Redis. A
+persistência foi verificada localmente reiniciando os containers e conferindo
+um registro de teste no PostgreSQL; esse teste não executa migrações.
 
 O volume nomeado `postgres_data` preserva o banco entre reinícios e
 `docker compose down`/`up`. As variáveis de usuário, senha e banco inicializam
