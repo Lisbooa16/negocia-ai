@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,9 +14,23 @@ SECRET = "production-test-value-only-0123456789-abcdefghijklmnopqrstuvwxyz"
 def run_production(extra, code="import django; django.setup()"):
     env = {key: value for key, value in os.environ.items() if not key.startswith("DJANGO_") and key != "DATABASE_URL"}
     env.update({"PYTHONPATH": str(ROOT / "src"), "DJANGO_SETTINGS_MODULE": "config.settings.production", **extra})
-    # Running elsewhere prevents a developer's .env from supplying missing secrets.
-    code = "import environ; environ.Env.read_env = lambda *a, **kw: None; " + code
     return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+
+
+def test_production_ignores_local_dotenv(tmp_path):
+    shutil.copytree(ROOT / "src/config", tmp_path / "src/config")
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        f"DJANGO_SECRET_KEY={SECRET}\n"
+        "DJANGO_ALLOWED_HOSTS=api.example.com\n"
+        "DATABASE_URL=postgresql://test:test@localhost/test\n",
+        encoding="utf-8",
+    )
+    result = run_production({
+        "PYTHONPATH": os.pathsep.join([str(tmp_path / "src"), str(ROOT / "src")]),
+    })
+    assert result.returncode != 0
+    assert "DJANGO_SECRET_KEY" in result.stderr
 
 
 @pytest.mark.parametrize(("extra", "missing"), [

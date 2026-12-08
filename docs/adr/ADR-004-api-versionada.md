@@ -6,12 +6,12 @@ Data: 2026-12-08
 
 ## Contexto
 
-Contratos HTTP precisam evoluir com uma fronteira de vers?o expl?cita e documenta??o reproduz?vel.
+Contratos HTTP precisam evoluir com uma fronteira de versão explícita e documentação reproduzível.
 
-## Decis?o
+## Decisão
 
-Publicar recursos de neg?cio sob /api/v1/ usando DRF. Gerar OpenAPI com drf-spectacular. Liveness permanece em /health/live/, fora do contrato de neg?cio e sem consultar depend?ncias. Readiness fica em NEG-13.
+Publicar recursos de negócio sob /api/v1/ usando DRF. Gerar OpenAPI com drf-spectacular. Liveness permanece em /health/live/, fora do contrato de negócio e sem consultar dependências. Readiness fica em NEG-13.
 
-## Consequ?ncias
+## Consequências
 
-Schema e Swagger s?o p?blicos em desenvolvimento; em produ??o ficam desativados ou exigem usu?rio staff autenticado quando habilitados. Mudan?as incompat?veis exigir?o uma decis?o de vers?o. Autentica??o de neg?cio fica em NEG-2.
+Schema e Swagger são públicos em desenvolvimento; em produção ficam desativados ou exigem usuário staff autenticado quando habilitados. Mudanças incompatíveis exigirão uma decisão de versão. Autenticação de negócio fica em NEG-2.
