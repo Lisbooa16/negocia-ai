@@ -4,8 +4,6 @@ import environ
 
 BASE_DIR = Path(__file__).resolve().parents[3]
 env = environ.Env()
-# Real environment variables always take precedence over the local file.
-environ.Env.read_env(BASE_DIR / ".env", overwrite=False)
 
 DEBUG = False
 INSTALLED_APPS = [
