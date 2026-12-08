@@ -1,3 +1,5 @@
+from django.core.exceptions import ImproperlyConfigured
+
 def configure_database(database, env):
     if database["ENGINE"] == "django.db.backends.postgresql":
         timeout = env.int("DATABASE_CONNECT_TIMEOUT", default=2)
@@ -9,7 +11,12 @@ def configure_database(database, env):
 
 
 def configure_cache(env, prefix, required=False, url_variable="REDIS_URL"):
-    url = env(url_variable) if required else env(url_variable, default="")
+    url = env(url_variable, default="").strip()
+
+    if required and not url:
+        raise ImproperlyConfigured(
+            f"{url_variable} must be configured."
+        )
     return {"default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache" if url else "django.core.cache.backends.locmem.LocMemCache",
         "LOCATION": url or prefix,
