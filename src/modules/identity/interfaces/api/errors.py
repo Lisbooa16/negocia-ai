@@ -10,6 +10,7 @@ from modules.identity.domain.exceptions import (
     LoginUnavailableError,
 )
 from modules.identity.infrastructure.security.audit import security_event
+from modules.tenancy.application.tenant_context import TenantContext
 from modules.tenancy.domain.exceptions import (
     CreditorNotFoundError,
     DuplicateReferenceError,
@@ -17,6 +18,19 @@ from modules.tenancy.domain.exceptions import (
     TenantNotFoundError,
     TenantSuspendedError,
 )
+
+
+def authorized_audit_tenant(request):
+    # Set by the HTTP adapter only after authorized_operation yields its validated
+    # context (including locked revalidation for writes). Never reconstruct from URL.
+    selected = getattr(request, "authorized_tenant_context", None)
+    if (
+        isinstance(selected, TenantContext)
+        and request.user.is_authenticated
+        and selected.actor_id == request.user.pk
+    ):
+        return selected.tenant_id
+    return None
 
 
 def exception_handler(exc, context):
@@ -31,6 +45,7 @@ def exception_handler(exc, context):
             action,
             actor_id=request.user.pk if request.user.is_authenticated else None,
             result="persistence_failure",
+            tenant_id=authorized_audit_tenant(request),
         )
     if isinstance(exc, AccessDeniedError):
         security_event("access.denied", actor_id=context["request"].user.pk, result=exc.reason)
@@ -50,7 +65,12 @@ def exception_handler(exc, context):
     for kind, status, code, detail in mapping:
         if isinstance(exc, kind):
             if isinstance(exc, CreditorNotFoundError):
-                security_event("access.denied", actor_id=context["request"].user.pk, result="scope")
+                security_event(
+                    "access.denied",
+                    actor_id=context["request"].user.pk,
+                    result="scope",
+                    tenant_id=authorized_audit_tenant(context["request"]),
+                )
             if isinstance(exc, (TenantNotFoundError, TenantSuspendedError)):
                 security_event(
                     "access.denied", actor_id=context["request"].user.pk, result="membership"
@@ -63,6 +83,7 @@ def exception_handler(exc, context):
                     action,
                     actor_id=context["request"].user.pk,
                     result="duplicate" if isinstance(exc, DuplicateReferenceError) else "rejected",
+                    tenant_id=authorized_audit_tenant(context["request"]),
                 )
             headers = (
                 {"Retry-After": str(exc.retry_after)} if isinstance(exc, LoginLimitedError) else {}

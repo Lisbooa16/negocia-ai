@@ -655,7 +655,11 @@ inclusive). Intervalos invertidos/campos desconhecidos retornam 400. `limit`: 1?
 padr?o 20; `offset`: >=0, padr?o 0. Resposta: `count`, `limit`, `offset`, `results`.
 Ordem: `occurred_at DESC, id DESC`. Somente eventos do tenant autorizado; respostas
 omitem `actor_ref` e metadata. Operator e superuser sem Membership recebem 403.
-PATCH/PUT/DELETE n?o s?o suportados. Schema/Swagger preservam as restri??es de produ??o.
+PATCH/PUT/DELETE n?o s?o suportados. Sucessos e erros da consulta incluem pol?tica
+`private, no-store, no-cache, must-revalidate, max-age=0` contra cache. Schema/Swagger
+preservam as restri??es de produ??o. Falhas de neg?cio e de escopo ap?s autoriza??o
+conservam o tenant validado, sem identificar recursos externos; a URL sozinha
+n?o estabelece esse contexto.
 
 Metadata aceita apenas `source` com enum `HTTP`, `CLI`, `INTERNAL`; os adapters
 existentes usam `INTERNAL`. Senhas, cookies, tokens, CPF e strings livres n?o s?o aceitos.

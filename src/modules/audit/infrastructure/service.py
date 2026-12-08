@@ -54,8 +54,6 @@ def record(
         outcome = AuditOutcome.FAILURE
     if outcome != AuditOutcome.SUCCESS:
         resource_id = None
-        if action != "access.denied":
-            tenant_id = None
     prefix = action.split(".")[0].upper()
     target = (
         AuditTargetType(prefix) if resource_id and prefix in AuditTargetType.__members__ else None

@@ -1,3 +1,5 @@
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,6 +14,7 @@ from modules.identity.interfaces.api.serializers import ERROR_RESPONSES
 from .serializers import AuditPageResponse, AuditQuery
 
 
+@method_decorator(never_cache, name="dispatch")
 class AuditListView(APIView):
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)

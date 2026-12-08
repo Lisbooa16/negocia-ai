@@ -3,6 +3,39 @@
 Data: 2026-12-08. Branch: `feat/NEG-20`, criada de `origin/develop` atualizado
 no baseline `36bf6cdcd4c458e3d917e75980406e4028bf86c0`. Sem merge autom?tico.
 
+## Corre??es do review do PR #10
+
+Revis?o aplicada sobre `7b828b5`, em 2026-12-08.
+
+- P2 ? contexto em rejei??es: as views de credores conservam na requisi??o o
+  TenantContext retornado por authorized_operation, somente ap?s a autoriza??o
+  concluir e, nas escritas, ap?s revalida??o sob locks. O handler confere o ator
+  autenticado e usa esse contexto para falhas de neg?cio, escopo e persist?ncia
+  ap?s o rollback. N?o infere autoriza??o da URL, body ou headers. A grava??o
+  preserva o tenant explicitamente validado e continua descartando o alvo das
+  tentativas rejeitadas. Login e acesso sem Membership continuam globais.
+- P2 ? cache: AuditListView aplica never_cache ao dispatch. Sucessos e erros
+  tratados possuem no-store/no-cache/private/must-revalidate/max-age=0 e Expires.
+- Nove regress?es novas verificam conflito com persist?ncia ap?s rollback,
+  visibilidade da rejei??o somente para o tenant correto, equival?ncia de recurso
+  inexistente/externo em GET/PATCH, aus?ncia de alvo externo, independ?ncia entre
+  requisi??es e headers de cache para 200/400/403/405/503.
+- P3 opcional: origem dos adapters continua INTERNAL, conforme decis?o original;
+  esta revis?o se concentra nos dois P2 solicitados. N?o houve altera??o de schema,
+  migrations, permiss?es, locks ou configura??o de CI.
+
+Valida??o desta revis?o: **501 testes aprovados, sem skips**, com PostgreSQL 17
+e Redis 7.4 reais e exclusivos de teste, em 72,46 s; cobertura global **96%**
+(1.651 statements, 54 n?o cobertos, 244 branches e oito parcialmente cobertos).
+Os nove cen?rios novos passaram tamb?m em execu??o direcionada. A primeira
+inicializa??o dos testes ocorreu antes de o PostgreSQL estar pronto; ap?s
+pg_isready confirmar disponibilidade, as execu??es direcionada e completa
+passaram. Django check, aus?ncia de migrations pendentes, OpenAPI sem warnings,
+Ruff, formata??o, Mypy (133 arquivos) e pre-commit passaram. O novo arquivo de
+testes tamb?m foi verificado explicitamente pelo pre-commit. Docker Compose e
+CI remoto n?o foram reexecutados nesta revis?o; os resultados abaixo pertencem
+? implementa??o original. Nenhum commit, push ou merge foi realizado nesta revis?o.
+
 ## Implementa??o e arquivos
 
 - `src/modules/audit/domain/`: AuditEvent frozen/slots, enums, valida??o de invariantes e AuditMetadata imut?vel por allowlist.
