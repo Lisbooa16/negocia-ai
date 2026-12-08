@@ -3,6 +3,43 @@
 Data: 2026-12-08. Branch: `feat/NEG-18`, criada sobre `develop` atualizado em
 `c9a5c99` (merge do PR #8/NEG-17). Alterações locais, sem merge automático.
 
+## Ajustes após code review do PR #9
+
+Os dois apontamentos P2 e a sugestão P3 foram atendidos sobre o commit 92c448b:
+
+- Autenticação: o adapter conserva a instância efetivamente autenticada pelo
+  Django. Revalida User ativo e compara os session auth hashes em tempo constante
+  antes de estabelecer a sessão. Uma troca de senha já confirmada rejeita o login
+  com 403 genérico. login recebe a instância original e o backend verificado;
+  uma troca posterior deixa a sessão vinculada ao hash antigo, invalidado pelo
+  Django na requisição seguinte. Nenhum hash passa pelo port, JSON ou logs.
+- Logout: o teste agora verifica separadamente a remoção da chave anterior na
+  rotação e a existência/remoção da chave vigente imediatamente antes/depois do
+  logout. A tentativa de reutilização usa essa chave vigente invalidada.
+- Locks: autorização preliminar antes da transação impede requisições já não
+  autorizadas de adquirir locks de tenants. A revalidação sob locks permanece
+  obrigatória e a ordem Tenant → User → Membership → Creditor foi preservada.
+
+A regressão de troca de senha foi executada antes da correção e falhou: o
+código original retornou 200. Foram adicionados seis cenários: troca de senha
+após autenticar, troca imediatamente antes de login e quatro negativas sem
+SELECT FOR UPDATE (sem Membership, Membership inativa, tenant suspenso/ausente).
+O teste existente de role insuficiente também verifica ausência de row locks.
+
+Validação desta revisão: **380 testes aprovados, sem skips**, com PostgreSQL 17
+e Redis 7.4 reais e exclusivos de testes, em 55,64 s; 167 unitários e 213 de
+integração. Os 16 cenários de escrita/revogação e dois bootstraps concorrentes
+continuam aprovados. Cobertura global reportada: **95%** (1.216 instruções, 50
+não cobertas, 154 branches); tenancy permanece com **100%** de linhas e branches.
+O percentual arredondado da entrega original era 96%; o novo relatório é
+`coverage.xml`, gerado novamente e ignorado pelo Git.
+
+Ruff, formatação, Mypy (101 arquivos), Django check, ausência de migrations
+pendentes, OpenAPI sem warnings e pre-commit foram aprovados novamente.
+README e ADR-007 foram atualizados. Não houve nova migration, dependência ou
+alteração de CI. Docker Compose e GitHub Actions não foram reexecutados nesta
+revisão; os resultados Docker abaixo pertencem à entrega original.
+
 ## Implementação
 
 Autenticação oficial Django por sessão, persistida no PostgreSQL, com rotação
@@ -134,7 +171,7 @@ IP/username de tentativa, corpos/headers completos ou erros de drivers.
 Concorrência usa conexões independentes, barreiras/Event e pg_stat_activity para
 observar bloqueio real. Não utiliza SQLite como evidência de locks.
 
-## Resultados reais
+## Resultados reais da entrega original (92c448b)
 
 Ambiente: Windows, Python 3.11.1, PostgreSQL 17 e Redis 7.4. Serviços exclusivos
 `neg18-test-postgres`/`neg18-test-redis`, portas locais 55418/56418, banco de teste

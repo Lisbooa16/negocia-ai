@@ -1,6 +1,5 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
-from uuid import UUID
 
 from django.db import transaction
 
@@ -24,13 +23,13 @@ def authorized_operation(
     mutations must use the same order. No network calls belong inside this boundary.
     """
     resolver = ResolveAuthenticatedContext(DjangoMembershipRepository())
+    preliminary = resolver.execute(user_id, tenant_id, action)
     if not write:
-        yield resolver.execute(user_id, tenant_id, action)
+        yield preliminary
         return
-    try:
-        selected = UUID(tenant_id)
-    except (ValueError, TypeError, AttributeError) as exc:
-        raise AccessDeniedError() from exc
+    # Avoid locking another tenant for callers already known to lack access.
+    # This check never substitutes for the authoritative revalidation under locks.
+    selected = preliminary.tenant_id
     with transaction.atomic():
         tenant = Tenant.objects.select_for_update().filter(pk=selected).first()
         if tenant is None or tenant.status != "ACTIVE":

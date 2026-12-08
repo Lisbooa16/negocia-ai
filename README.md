@@ -455,6 +455,11 @@ novo token após login. Não foi habilitado CORS com credenciais. Em JavaScript,
 use `credentials: "same-origin"`; o token mascarado vem do endpoint CSRF, sem
 precisar ler o cookie de sessão. SameSite não substitui a validação CSRF.
 
+A sessão é vinculada à instância e às credenciais efetivamente verificadas pelo
+Django. Troca de senha detectada antes de criar a sessão rejeita o login; uma
+troca posterior invalida a sessão no próximo acesso. O teste de logout verifica
+a remoção e a impossibilidade de reutilizar a chave vigente após o último login.
+
 ### Configuração
 
 | Variável | Padrão | Uso |
@@ -581,9 +586,12 @@ credor externo/inexistente: 404 equivalente; referência duplicada: 409; cota:
 429 + Retry-After em segundos; Redis indisponível no login: 503. Falhas de acesso
 ao tenant não permitem distinguir tenant inexistente, suspenso ou não autorizado.
 
-Cada requisição reconsulta User, Membership e Tenant. Escritas mantêm os locks
-Tenant → User → Membership → recurso até commit/rollback, revalidando autorização
-sob lock antes de executar o caso de uso. Revogações futuras do NEG-19 devem
+Cada requisição reconsulta User, Membership e Tenant. Escritas fazem uma checagem
+preliminar para rejeitar chamadas não autorizadas sem adquirir locks. A decisão
+definitiva permanece na revalidação dentro da transação, com locks na ordem
+Tenant → User → Membership → recurso. A autorização é revalidada sob esses locks
+antes de executar o caso de uso; os locks permanecem até commit/rollback.
+Revogações futuras do NEG-19 devem
 seguir essa ordem. Leituras já iniciadas podem terminar durante uma revogação.
 Eventos de sucesso de mutações usam on_commit; logs são provisórios, sem tabela
 AuditEvent. NEG-20 poderá persistir os pontos de emissão existentes.

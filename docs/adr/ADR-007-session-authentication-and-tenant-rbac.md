@@ -23,6 +23,16 @@ configurável de oito horas. Login rotaciona a sessão, inclusive ao repetir
 login da mesma identidade, e Django rotaciona o token CSRF. Logout invalida
 a sessão persistida. JSON nunca contém identificador de sessão.
 
+O adapter de autenticação retém, por requisição, a instância de User que o Django
+efetivamente autenticou, incluindo backend e estado da senha. Antes de criar a
+sessão, revalida User ativo e compara os session auth hashes com o mecanismo de
+comparação em tempo constante do Django. Uma mudança nesse intervalo rejeita o
+login com o mesmo 403 genérico. login recebe a instância verificada original,
+nunca a linha recém-consultada: se a senha mudar depois dessa revalidação,
+a sessão contém o hash do estado antigo e o Django a invalida na próxima
+requisição. Hashes permanecem exclusivamente na infraestrutura de autenticação,
+sem atravessar ports de aplicação, respostas HTTP ou logs.
+
 Membership é entidade Python imutável, com UUID, user_id inteiro positivo,
 tenant_id UUID, role MANAGER/OPERATOR, status ACTIVE/INACTIVE e timestamps UTC.
 Novos vínculos são ativos; não existe operação normal de exclusão, transferência,
@@ -97,6 +107,9 @@ uma leitura já iniciada pode terminar durante uma revogação concorrente. Não
 promessa de revogação retroativa de dados já lidos.
 
 Escritas HTTP mantêm transaction.atomic envolvendo autorização e caso de uso.
+Uma checagem preliminar de autorização ocorre antes dos locks para rejeitar
+chamadas já não autorizadas sem bloquear a linha de outro tenant. Essa checagem
+é apenas antecipação de negativa: nunca substitui a revalidação transacional.
 Ordem de locks: Tenant, User, Membership, recurso de negócio. Após adquirir
 os locks, o resolver reconsulta os estados persistidos e autoriza a ação. Esse
 é o ponto de autorização; os locks permanecem até commit/rollback de toda a

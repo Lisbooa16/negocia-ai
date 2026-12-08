@@ -1,4 +1,4 @@
-from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth import logout
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -81,24 +81,19 @@ class LoginView(APIView):
     def post(self, request):
         serializer = LoginRequest(data=request.data)
         serializer.is_valid(raise_exception=True)
+        authentication = DjangoAuthentication()
         try:
-            identity = AuthenticateUser(DjangoAuthentication(), RedisLoginRateLimiter()).execute(
+            identity = AuthenticateUser(authentication, RedisLoginRateLimiter()).execute(
                 serializer.validated_data["username"],
                 serializer.validated_data["password"],
                 request.META.get("REMOTE_ADDR", "unknown"),
             )
-            user = get_user_model().objects.filter(pk=identity.user_id, is_active=True).first()
-            if user is None:
-                raise InvalidCredentialsError("Invalid credentials.")
+            authentication.establish_session(request, identity)
         except (InvalidCredentialsError, LoginLimitedError, LoginUnavailableError) as exc:
             result = "limited" if isinstance(exc, LoginLimitedError) else "rejected"
             security_event("auth.login", result=result)
             raise
-        previous_key = request.session.session_key
-        login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-        if request.session.session_key == previous_key:
-            request.session.cycle_key()
-        security_event("auth.login", actor_id=user.pk)
+        security_event("auth.login", actor_id=identity.user_id)
         return Response({"username": identity.username, "authenticated": True})
 
 

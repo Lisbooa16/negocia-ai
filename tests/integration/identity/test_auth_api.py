@@ -55,10 +55,13 @@ def test_login_rotation_logout_invalidated(world, login_client):
     assert set(response.json()) == {"username", "authenticated"}
     assert response.cookies[settings.SESSION_COOKIE_NAME]["httponly"]
     assert response.cookies[settings.SESSION_COOKIE_NAME]["samesite"] == "Lax"
-    client.credentials(HTTP_X_CSRFTOKEN=client.get("/api/v1/auth/csrf/").json()["csrf_token"])
-    assert client.post("/api/v1/auth/logout/").status_code == 204
     assert not Session.objects.filter(session_key=key).exists()
-    client.cookies[settings.SESSION_COOKIE_NAME] = key
+    client.credentials(HTTP_X_CSRFTOKEN=client.get("/api/v1/auth/csrf/").json()["csrf_token"])
+    current_key = client.cookies[settings.SESSION_COOKIE_NAME].value
+    assert Session.objects.filter(session_key=current_key).exists()
+    assert client.post("/api/v1/auth/logout/").status_code == 204
+    assert not Session.objects.filter(session_key=current_key).exists()
+    client.cookies[settings.SESSION_COOKIE_NAME] = current_key
     assert client.get("/api/v1/auth/me/").status_code == 403
 
 
@@ -216,3 +219,73 @@ def test_user_deactivated_after_password_check_is_rejected(world, real_redis, mo
     assert response.json() == {"code": "invalid_credentials", "detail": "Invalid credentials."}
     assert settings.SESSION_COOKIE_NAME not in response.cookies
     assert '"result": "rejected"' in caplog.text
+
+
+def test_password_change_after_authentication_cannot_create_usable_session(
+    world,
+    real_redis,
+    monkeypatch,
+):
+    from modules.identity.infrastructure.authentication.django_authentication import (
+        DjangoAuthentication,
+    )
+    from modules.identity.infrastructure.django.models import User
+
+    user = world[2]["ma"]
+    authenticate = DjangoAuthentication.authenticate
+
+    def change_password(self, username, password):
+        identity = authenticate(self, username, password)
+        assert identity is not None
+        current = User.objects.get(pk=user.pk)
+        current.set_password("replacement-synthetic-password-921!")
+        current.save(update_fields=["password"])
+        return identity
+
+    monkeypatch.setattr(DjangoAuthentication, "authenticate", change_password)
+    client = APIClient(enforce_csrf_checks=True)
+    token = client.get("/api/v1/auth/csrf/").json()["csrf_token"]
+    response = client.post(
+        "/api/v1/auth/login/",
+        {"username": user.username, "password": PASSWORD},
+        format="json",
+        HTTP_X_CSRFTOKEN=token,
+    )
+    assert response.status_code == 403
+    assert response.json() == {"code": "invalid_credentials", "detail": "Invalid credentials."}
+    assert settings.SESSION_COOKIE_NAME not in response.cookies
+    assert client.get("/api/v1/auth/me/").status_code == 403
+
+
+def test_password_change_after_revalidation_invalidates_new_session(
+    world,
+    real_redis,
+    monkeypatch,
+):
+    from modules.identity.infrastructure.authentication import django_authentication
+    from modules.identity.infrastructure.django.models import User
+
+    user = world[2]["ma"]
+    django_login = django_authentication.login
+
+    def change_password_then_login(request, verified_user):
+        current = User.objects.get(pk=user.pk)
+        current.set_password("replacement-synthetic-password-921!")
+        current.save(update_fields=["password"])
+        django_login(request, verified_user)
+
+    monkeypatch.setattr(django_authentication, "login", change_password_then_login)
+    client = APIClient(enforce_csrf_checks=True)
+    token = client.get("/api/v1/auth/csrf/").json()["csrf_token"]
+    response = client.post(
+        "/api/v1/auth/login/",
+        {"username": user.username, "password": PASSWORD},
+        format="json",
+        HTTP_X_CSRFTOKEN=token,
+    )
+    assert response.status_code == 200
+    key = client.cookies[settings.SESSION_COOKIE_NAME].value
+    session = Session.objects.get(session_key=key)
+    assert session.get_decoded()["_auth_user_hash"] == user.get_session_auth_hash()
+    assert client.get("/api/v1/auth/me/").status_code == 403
+    assert not Session.objects.filter(session_key=key).exists()

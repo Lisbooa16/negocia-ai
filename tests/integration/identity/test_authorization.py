@@ -240,6 +240,32 @@ def test_role_denial_does_not_query_business_resources(world, login_client):
         )
     assert response.status_code == 403
     assert not any('"tenancy_creditor"' in q["sql"] for q in queries)
+    assert not any("FOR UPDATE" in q["sql"] for q in queries)
+
+
+@pytest.mark.parametrize(
+    "case", ["missing_membership", "inactive_membership", "suspended_tenant", "missing_tenant"]
+)
+def test_unauthorized_write_does_not_acquire_row_locks(world, login_client, case):
+    a, b, users, _ = world
+    client = login_client(users["disabled" if case == "inactive_membership" else "ma"])
+    selected = a.id
+    if case == "missing_membership":
+        selected = b.id
+    elif case == "suspended_tenant":
+        Tenant.objects.filter(pk=a.id).update(status="SUSPENDED")
+    elif case == "missing_tenant":
+        selected = uuid4()
+    with CaptureQueriesContext(connection) as queries:
+        response = client.post(
+            f"/api/v1/tenants/{selected}/creditors/",
+            {"external_reference": "denied", "legal_name": "Bank"},
+            format="json",
+        )
+    assert response.status_code == 403
+    assert response.json() == {"code": "permission_denied", "detail": "Permission denied."}
+    assert not any("FOR UPDATE" in q["sql"] for q in queries)
+    assert Creditor.objects.count() == 4
 
 
 def test_arbitrary_initial_status_is_rejected(world, login_client):
