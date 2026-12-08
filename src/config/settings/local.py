@@ -3,6 +3,13 @@ from .persistence import configure_cache, configure_database
 
 # Only local development reads .env; process variables retain precedence.
 env.read_env(BASE_DIR / ".env", overwrite=False)
+(
+    SESSION_COOKIE_AGE,
+    LOGIN_ACCOUNT_LIMIT,
+    LOGIN_ORIGIN_LIMIT,
+    LOGIN_WINDOW_SECONDS,
+    LOGIN_RATE_HMAC_KEY,
+) = login_settings(env)
 
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="local-development-only-not-for-deployment")
 DEBUG = env.bool("DJANGO_DEBUG", default=True)
@@ -15,4 +22,5 @@ SPECTACULAR_SETTINGS = {
 }
 
 CACHES = configure_cache(env, "negocia-local", required=False)
+LOGIN_REDIS_URL = env("REDIS_URL", default="")
 DATABASES["default"] = configure_database(DATABASES["default"], env)

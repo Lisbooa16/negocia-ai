@@ -51,7 +51,7 @@ class DjangoCreditorRepository:
                     created_at=creditor.created_at,
                     updated_at=creditor.updated_at,
                 )
-                event("creditor.create", creditor.tenant_id, creditor.id)
+                event("creditor.create", creditor.tenant_id, creditor.id, actor_id=context.actor_id)
         except IntegrityError as exc:
             if is_unique_violation(
                 exc,
@@ -107,4 +107,57 @@ class DjangoCreditorRepository:
                     status=changed.status, updated_at=changed.updated_at
                 )
             event("creditor.change_status", context.tenant_id, creditor_id)
+            return changed
+
+    def list_page(
+        self,
+        context: TenantContext,
+        status: CreditorStatus | None,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[Creditor], int]:
+        self._ensure_active(context)
+        if offset < 0 or not 1 <= limit <= 100:
+            raise InvalidAttributesError("Invalid pagination")
+        rows = creditor_scope(context)
+        if status is not None:
+            rows = rows.filter(status=CreditorStatus(status))
+        count = rows.count()
+        return (
+            [
+                creditor_entity(row)
+                for row in rows.order_by("external_reference", "id")[offset : offset + limit]
+            ],
+            count,
+        )
+
+    def update(
+        self,
+        context: TenantContext,
+        creditor_id: UUID,
+        *,
+        legal_name: str | None = None,
+        display_name: str | None = None,
+        status: CreditorStatus | None = None,
+    ) -> Creditor:
+        require_context(context)
+        with transaction.atomic():
+            self._lock_active_tenant(context.tenant_id)
+            try:
+                current = creditor_entity(
+                    creditor_scope(context).select_for_update().get(pk=creditor_id)
+                )
+            except models.Creditor.DoesNotExist as exc:
+                raise CreditorNotFoundError("Creditor not found") from exc
+            changed = current.update(
+                legal_name=legal_name, display_name=display_name, status=status
+            )
+            if changed is not current:
+                creditor_scope(context).filter(pk=creditor_id).update(
+                    legal_name=changed.legal_name,
+                    display_name=changed.display_name,
+                    status=changed.status,
+                    updated_at=changed.updated_at,
+                )
+                event("creditor.update", context.tenant_id, creditor_id, actor_id=context.actor_id)
             return changed

@@ -30,7 +30,12 @@ def operational_actor(actor_ref: str | None) -> Iterator[None]:
 
 
 def event(
-    action: str, tenant_id: UUID | None, resource_id: UUID | None, result: str = "success"
+    action: str,
+    tenant_id: UUID | None,
+    resource_id: UUID | None,
+    result: str = "success",
+    *,
+    actor_id: int | None = None,
 ) -> None:
     payload = json.dumps(
         {
@@ -38,7 +43,8 @@ def event(
             "tenant_id": str(tenant_id) if tenant_id else None,
             "resource_id": str(resource_id) if resource_id else None,
             "actor_ref": _actor_ref.get(),
-            "actor_verified": False,
+            "actor_verified": actor_id is not None,
+            "actor_id": actor_id,
             "result": result,
             "timestamp": datetime.now(UTC).isoformat(),
         }

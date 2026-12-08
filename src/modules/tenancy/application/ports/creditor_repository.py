@@ -23,3 +23,21 @@ class CreditorRepository(Protocol):
     def update_status(
         self, context: TenantContext, creditor_id: UUID, status: CreditorStatus
     ) -> Creditor: ...
+
+    def update(
+        self,
+        context: TenantContext,
+        creditor_id: UUID,
+        *,
+        legal_name: str | None = None,
+        display_name: str | None = None,
+        status: CreditorStatus | None = None,
+    ) -> Creditor: ...
+
+    def list_page(
+        self,
+        context: TenantContext,
+        status: CreditorStatus | None,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[Creditor], int]: ...

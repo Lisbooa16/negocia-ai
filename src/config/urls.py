@@ -1,10 +1,13 @@
 from django.conf import settings
-from django.urls import include, path
+from django.urls import URLPattern, URLResolver, include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from .health import liveness, readiness
 
-api_patterns = []
+api_patterns: list[URLPattern | URLResolver] = [
+    path("auth/", include("modules.identity.interfaces.api.urls")),
+    path("tenants/", include("modules.tenancy.interfaces.api.urls")),
+]
 if settings.API_DOCS_ENABLED:
     api_patterns += [
         path("schema/", SpectacularAPIView.as_view(), name="schema"),

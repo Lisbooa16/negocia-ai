@@ -251,7 +251,7 @@ docs/adr/
 
 Cada contexto cresce apenas quando houver comportamento. `domain` conterá Python puro e regras de negócio, sem Django, DRF, ORM ou adaptadores. `application` orquestrará casos de uso e declarará portas, dependendo apenas do domínio. `infrastructure` implementará essas portas e a persistência. `interfaces` exporá HTTP e fará a tradução de entrada e saída. A composição das implementações concretas pertence à borda da aplicação, nunca ao domínio ou aos casos de uso. O teste de arquitetura verifica imports estáticos das camadas existentes; incluindo domínio e aplicação de tenancy.
 
-Contextos previstos: `identity` (identidade), `tenancy` (organizações e isolamento), `debts` (dívidas), `policies` (políticas), `negotiation` (negociação e pricing), `agreements` (acordos), `payments` (pagamentos) e `channels` (canais). Os contextos se comunicam por contratos explícitos; não devem acessar ORM ou detalhes internos de outro módulo. `identity` contém o User customizado; `tenancy` implementa empresas contratantes e credores. A classe herda o comportamento padrão de AbstractUser, sem regras de tenant ou permissões de negócio. Autenticação de negócio será tratada em NEG-2. Nenhuma regra de negociação foi implementada.
+Contextos previstos: `identity` (identidade), `tenancy` (organizações e isolamento), `debts` (dívidas), `policies` (políticas), `negotiation` (negociação e pricing), `agreements` (acordos), `payments` (pagamentos) e `channels` (canais). Os contextos se comunicam por contratos explícitos; não devem acessar ORM ou detalhes internos de outro módulo. `identity` contém o User customizado e Membership; `tenancy` implementa empresas contratantes e credores. User herda AbstractUser e mantém a identidade global. Autenticação por sessão e RBAC por tenant estão implementados no NEG-18, descrito abaixo. Nenhuma regra de negociação foi implementada.
 
 ## Ambientes e produção
 
@@ -266,7 +266,7 @@ Produção e testes não carregam `.env`; em produção, as configurações deve
 
 Injete `DJANGO_SECRET_KEY` forte (mínimo 50 caracteres), `DJANGO_ALLOWED_HOSTS` com hosts explícitos e `DATABASE_URL` PostgreSQL. A inicialização falha explicitamente se faltarem. `DEBUG` fica sempre desativado em produção, mesmo se a variável pedir o contrário. HTTPS, cookies seguros e HSTS são exigidos (liveness é isento do redirecionamento HTTPS para permitir sondas HTTP); termine TLS na infraestrutura e configure encaminhamento seguro conforme o ambiente. A validação da conexão e implantação PostgreSQL será feita em NEG-13.
 
-A documentação não tem rotas em produção por padrão. Se `DJANGO_API_DOCS_ENABLED=True`, schema e Swagger exigem sessão autenticada de usuário staff; o fluxo de login de negócio não faz parte desta base. Os demais endpoints DRF exigirão autenticação por padrão, a ser detalhada em NEG-2. Liveness é público e independente de autenticação. `DJANGO_CSRF_TRUSTED_ORIGINS` recebe origens HTTPS separadas por vírgula quando necessário.
+A documentação não tem rotas em produção por padrão. Se `DJANGO_API_DOCS_ENABLED=True`, schema e Swagger exigem sessão autenticada de usuário staff. O login de negócio está disponível em `/api/v1/auth/login/`. Endpoints de credores exigem sessão e Membership ativa com RBAC por tenant. Liveness é público e independente de autenticação. `DJANGO_CSRF_TRUSTED_ORIGINS` recebe origens HTTPS separadas por vírgula quando necessário.
 
 Persistência e relógio do Django usam UTC (`USE_TZ=True`). Datas comerciais serão convertidas explicitamente com `zoneinfo.ZoneInfo("America/Sao_Paulo")` na fronteira apropriada; não tratar datas locais ingênuas como instantes UTC.
 
@@ -289,7 +289,7 @@ um único tenant. Ambos têm UUID e datas UTC. Tenant inicia ACTIVE e pode ser
 SUSPENDED; Creditor inicia ACTIVE e pode ser INACTIVE. Suspensão preserva dados,
 bloqueia cadastro e alterações operacionais de credores. Leitura de suspensos
 é exclusiva do caminho administrativo descrito no NEG-17 abaixo.
-Não há exclusão nos casos de uso nem endpoints públicos nesta etapa.
+Não há exclusão nos casos de uso. APIs autenticadas de credores foram adicionadas no NEG-18.
 
 O slug é globalmente único e imutável. A referência externa é única por tenant:
 normalização `strip().casefold()`, ASCII, primeiro caractere alfanumérico e demais
@@ -425,11 +425,11 @@ rejeição e alternância/concorrência de contextos. O CI Backend Validation us
 PostgreSQL 17 e Redis 7.4 e executa também os testes de concorrência; a execução
 SQLite local os ignora. Não foram criadas migrations nesta entrega.
 
-O NEG-18 deverá autenticar, verificar tenant/Membership ativa e autorizar a ação
+O NEG-18 autentica, verifica tenant/Membership ativa e autoriza a ação
 antes de construir o contexto com a PK do usuário. URLs e headers são apenas
 seletores; o resolver operacional não deve ser ligado a HTTP. O contrato futuro
 prevê 403 sem revelar tenants não autorizados e 404 idêntico para recurso ausente
-ou de outro tenant após autorização. Não há endpoints de negócio nesta entrega.
+ou de outro tenant após autorização. Consulte os endpoints do NEG-18 abaixo.
 
 ORM direto e SQL bruto continuam privilegiados e podem contornar os ports;
 sem RLS não existe garantia absoluta contra código que ignore esses contratos.
@@ -439,3 +439,184 @@ explicitamente. Cache futuro usará
 `negocia:{environment}:{tenant_id}:{resource}:{identifier}`, sem substituir a
 fonte de verdade de permissões. Consulte o
 [ADR-006](docs/adr/ADR-006-contexto-explicito-de-tenant.md) para os contratos e riscos.
+
+## Autenticação e permissões (NEG-18)
+
+Identidade é global: User preserva username e PK originais. Membership possui UUID,
+user_id, tenant_id, role, status e datas UTC. Um usuário pode ser Manager em A e
+Operator em B. As constraints garantem vínculo único por tenant/usuário e valores
+válidos; vínculos usam FKs PROTECT. Não há CRUD público de usuários/Memberships.
+
+As APIs usam SessionAuthentication e sessões PostgreSQL. Cookies de sessão são
+HttpOnly e SameSite=Lax, com Secure em produção, prazo padrão de oito horas.
+Login rotaciona chave de sessão e CSRF; logout invalida a sessão. O frontend deve
+usar a mesma origem da API/reverse proxy, enviar cookies e X-CSRFToken e buscar
+novo token após login. Não foi habilitado CORS com credenciais. Em JavaScript,
+use `credentials: "same-origin"`; o token mascarado vem do endpoint CSRF, sem
+precisar ler o cookie de sessão. SameSite não substitui a validação CSRF.
+
+A sessão é vinculada à instância e às credenciais efetivamente verificadas pelo
+Django. Troca de senha detectada antes de criar a sessão rejeita o login; uma
+troca posterior invalida a sessão no próximo acesso. O teste de logout verifica
+a remoção e a impossibilidade de reutilizar a chave vigente após o último login.
+
+### Configuração
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| SESSION_COOKIE_AGE | 28800 | Expiração da sessão, em segundos |
+| LOGIN_ACCOUNT_LIMIT | 5 | Tentativas por identificador em cada janela |
+| LOGIN_ORIGIN_LIMIT | 30 | Tentativas por REMOTE_ADDR em cada janela |
+| LOGIN_WINDOW_SECONDS | 300 | Janela fixa a partir da primeira tentativa |
+| LOGIN_RATE_HMAC_KEY | derivado de SECRET_KEY | Segredo opcional independente para HMAC-SHA256 |
+| REDIS_URL | sem padrão | Redis compartilhado para login local/produção |
+| TEST_REDIS_URL | sem padrão | Redis exclusivo dos testes; nunca usa REDIS_URL |
+
+Duração e limites devem ser positivos. `.env` é lido apenas localmente. Configure
+REDIS_URL também para autenticação local: sem Redis, login retorna 503, mesmo que
+o cache local use LocMem. Produção continua exigindo PostgreSQL, Redis, segredo
+forte, HTTPS e hosts explícitos. Cookies Secure e as restrições de schema/Swagger
+foram preservados. DJANGO_CSRF_TRUSTED_ORIGINS aceita origens HTTPS explicitamente
+confiáveis, sem habilitar confiança em headers de encaminhamento.
+
+Rate limiting usa Lua atômico, TTL e duas cotas independentes. Todo login com
+payload e CSRF válidos consome as duas cotas, incluindo sucesso e tentativa
+limitada; novas tentativas não estendem a janela. Chaves contêm apenas HMAC do
+identificador normalizado (`strip/casefold`) e da origem, com separação por tipo
+e ambiente. Senha/username/IP brutos não são gravados no Redis ou nos eventos.
+REMOTE_ADDR é a única origem aceita; X-Forwarded-For é ignorado. Atrás de proxy,
+clientes compartilham a cota do proxy: dimensione-a e restrinja acesso direto à
+API. Não há suporte implícito a proxies confiáveis. O limite por conta pode ser
+abusado para indisponibilidade temporária; use janelas curtas e configuráveis.
+
+### Provisionar o primeiro Manager
+
+Exige acesso operacional autorizado ao ambiente. Crie uma conta comum pelo shell
+Django, com senha interativa e os validadores existentes; a senha não entra na
+linha de comando. Execute `uv run python manage.py shell` e use dados sintéticos
+como referência, substituindo o username:
+
+```python
+from getpass import getpass
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+
+User = get_user_model()
+user = User(username="manager.alfa")
+password = getpass("Senha: ")
+validate_password(password, user)
+user.set_password(password)
+user.save()
+del password
+```
+
+`createsuperuser`/`changepassword` também mantêm os mecanismos seguros Django,
+mas não conferem acesso automático a tenants. O bootstrap aceita apenas conta
+existente e ativa; nunca altera senhas, promove Operator ou reativa Membership.
+
+```sh
+uv run python manage.py bootstrap_tenant_manager --tenant-slug assessoria-alfa --username manager.alfa --actor-ref operator-001
+```
+
+Tenant deve existir e estar ativo. Primeiro vínculo é MANAGER/ACTIVE. Repetir
+para o mesmo Manager ativo é idempotente; outro Manager ativo impede um novo
+bootstrap. Operator ou vínculo inativo gera erro. O comando é transacional e
+serializa concorrência pelo tenant. actor_ref é referência declarada, não ator
+autenticado. Gestão posterior de vínculos pertence ao NEG-19.
+
+### Endpoints e RBAC
+
+| Método e rota | Requisito |
+|---|---|
+| GET /api/v1/auth/csrf/ | Anônimo; token mascarado + cookie, resposta sem cache |
+| POST /api/v1/auth/login/ | CSRF válido, credenciais Django e cotas Redis |
+| POST /api/v1/auth/logout/ | Sessão + CSRF; retorna 204 |
+| GET /api/v1/auth/me/ | Sessão; somente identidade própria e vínculos/tenants ativos |
+| GET /api/v1/tenants/{tenant_id}/creditors/ | Manager ou Operator |
+| POST /api/v1/tenants/{tenant_id}/creditors/ | Manager + CSRF; retorna 201 |
+| GET /api/v1/tenants/{tenant_id}/creditors/{creditor_id}/ | Manager ou Operator |
+| PATCH /api/v1/tenants/{tenant_id}/creditors/{creditor_id}/ | Manager + CSRF; retorna 200 |
+
+| Permissão | MANAGER | OPERATOR |
+|---|---|---|
+| creditor:list / creditor:read | Sim | Sim |
+| creditor:create / creditor:update | Sim | Não |
+| membership:list / membership:manage / audit:read | Sim | Não |
+
+As permissões de Membership/auditoria apenas estabelecem a matriz, sem endpoints
+nesta entrega. Papéis e ações desconhecidos são negados. Usuário sem vínculos
+pode consultar `/auth/me/` com lista vazia, mas não acessar recursos de negócio.
+is_superuser/is_staff e role em body/header nunca substituem Membership.
+
+Listagem aceita `status=ACTIVE|INACTIVE`, `offset` não negativo e `limit` entre
+1 e 100 (padrão 20). Retorna `{count, offset, limit, results}`, ordenado por
+external_reference/id, com paginação no banco. POST aceita external_reference,
+legal_name e display_name opcional; status inicial é ACTIVE. PATCH aceita somente
+legal_name, display_name e status. Campos desconhecidos/imutáveis são rejeitados.
+Atualização inválida não persiste nenhum campo; atualização equivalente preserva
+updated_at. DELETE não está disponível.
+
+### Exemplo de cliente com curl
+
+Exemplo para Bash/Git Bash, com credenciais exclusivamente sintéticas. Em
+PowerShell use `curl.exe` e adapte a sintaxe de variáveis. O cookie jar contém
+a sessão; remova-o ao terminar e não o versione.
+
+```sh
+BASE=http://localhost:8000
+CSRF=$(curl -sS -c cookies.txt "$BASE/api/v1/auth/csrf/" | uv run python -c 'import json,sys; print(json.load(sys.stdin)["csrf_token"])')
+curl -sS -b cookies.txt -c cookies.txt -H "X-CSRFToken: $CSRF" -H 'Content-Type: application/json' --data '{"username":"manager.alfa","password":"example-password"}' "$BASE/api/v1/auth/login/"
+# Login rotaciona o CSRF: obtenha um novo token usando a sessão estabelecida.
+CSRF=$(curl -sS -b cookies.txt -c cookies.txt "$BASE/api/v1/auth/csrf/" | uv run python -c 'import json,sys; print(json.load(sys.stdin)["csrf_token"])')
+curl -sS -b cookies.txt "$BASE/api/v1/auth/me/"
+TENANT_ID='<UUID autorizado retornado em me>'
+curl -sS -b cookies.txt "$BASE/api/v1/tenants/$TENANT_ID/creditors/?limit=20&offset=0"
+curl -sS -b cookies.txt -H "X-CSRFToken: $CSRF" -H 'Content-Type: application/json' --data '{"external_reference":"banco-a","legal_name":"Banco A S.A."}' "$BASE/api/v1/tenants/$TENANT_ID/creditors/"
+curl -sS -b cookies.txt -H "X-CSRFToken: $CSRF" -X POST "$BASE/api/v1/auth/logout/"
+rm cookies.txt
+```
+
+### Erros, revogação e verificações
+
+O formato é `{ "code": "permission_denied", "detail": "Permission denied." }`.
+Payload inválido: 400; credenciais incorretas/inexistentes/inativas: 403 genérico;
+sessão ausente, CSRF, ausência de vínculo, suspensão ou role insuficiente: 403;
+credor externo/inexistente: 404 equivalente; referência duplicada: 409; cota:
+429 + Retry-After em segundos; Redis indisponível no login: 503. Falhas de acesso
+ao tenant não permitem distinguir tenant inexistente, suspenso ou não autorizado.
+
+Cada requisição reconsulta User, Membership e Tenant. Escritas fazem uma checagem
+preliminar para rejeitar chamadas não autorizadas sem adquirir locks. A decisão
+definitiva permanece na revalidação dentro da transação, com locks na ordem
+Tenant → User → Membership → recurso. A autorização é revalidada sob esses locks
+antes de executar o caso de uso; os locks permanecem até commit/rollback.
+Revogações futuras do NEG-19 devem
+seguir essa ordem. Leituras já iniciadas podem terminar durante uma revogação.
+Eventos de sucesso de mutações usam on_commit; logs são provisórios, sem tabela
+AuditEvent. NEG-20 poderá persistir os pontos de emissão existentes.
+
+```sh
+uv run pytest tests/unit
+uv run pytest tests/integration
+uv run pytest --cov=src --cov-branch
+uv run python manage.py check
+uv run python manage.py makemigrations --check --dry-run
+uv run python manage.py spectacular --validate --fail-on-warn
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src
+uv run pre-commit run --all-files
+```
+
+Integração exige TEST_DATABASE_URL e TEST_REDIS_URL exclusivos, conforme a seção
+de testes. Autenticação usa cookies reais com enforce_csrf_checks; concorrência
+usa conexões PostgreSQL independentes e observação de locks. Redis testa cotas,
+TTL, concorrência, origem forjada e indisponibilidade. Sem serviços, esses
+cenários são explicitamente ignorados; SQLite não comprova locks PostgreSQL.
+Não foram reduzidos os checks existentes ou alterados os três jobs de CI.
+
+Detalhes: [ADR-007](docs/adr/ADR-007-session-authentication-and-tenant-rbac.md) e
+[entrega NEG-18](docs/NEG-18-entrega.md). Sessões requerem banco disponível;
+Redis indisponível bloqueia novos logins, sem invalidar sessões existentes.
+Sem RLS, acesso privilegiado ORM/SQL ainda pode ignorar contratos de isolamento.
