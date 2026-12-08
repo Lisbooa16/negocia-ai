@@ -4,14 +4,21 @@ from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError
 
+from modules.tenancy.application.resolve_operational_context import ResolveOperationalContext
+from modules.tenancy.application.tenant_context import TenantContext
 from modules.tenancy.application.use_cases.change_creditor_status import ChangeCreditorStatus
 from modules.tenancy.application.use_cases.change_tenant_status import ChangeTenantStatus
 from modules.tenancy.application.use_cases.create_creditor import CreateCreditor
 from modules.tenancy.application.use_cases.create_tenant import CreateTenant
-from modules.tenancy.application.use_cases.list_creditors import ListCreditors
+from modules.tenancy.application.use_cases.list_creditors_for_administration import (
+    ListCreditorsForAdministration,
+)
 from modules.tenancy.domain.enums import CreditorStatus, TenantStatus
 from modules.tenancy.domain.exceptions import TenancyError
 from modules.tenancy.infrastructure.audit import event, operational_actor, validate_actor_ref
+from modules.tenancy.infrastructure.repositories.django_administrative_creditor_reader import (
+    DjangoAdministrativeCreditorReader,
+)
 from modules.tenancy.infrastructure.repositories.django_creditor_repository import (
     DjangoCreditorRepository,
 )
@@ -67,7 +74,7 @@ class OperationalCommand(BaseCommand):
             tenant_id = tenants.get_by_slug(options["tenant_slug"]).id
             if self.action == "create_creditor":
                 creditor = CreateCreditor(tenants, creditors).execute(
-                    tenant_id,
+                    ResolveOperationalContext(tenants).execute(tenant_id),
                     options["external_reference"],
                     options["legal_name"],
                     options["display_name"],
@@ -75,7 +82,9 @@ class OperationalCommand(BaseCommand):
                 self.stdout.write(f"{creditor.id} {creditor.external_reference} {creditor.status}")
             elif self.action == "list_creditors":
                 status = CreditorStatus(options["status"]) if options["status"] else None
-                for creditor in ListCreditors(tenants, creditors).execute(tenant_id, status):
+                for creditor in ListCreditorsForAdministration(
+                    tenants, DjangoAdministrativeCreditorReader()
+                ).execute(TenantContext(tenant_id), status):
                     self.stdout.write(
                         f"{creditor.id} {creditor.external_reference} {creditor.status}"
                     )
@@ -86,7 +95,9 @@ class OperationalCommand(BaseCommand):
                 self.stdout.write(f"{tenant.id} {tenant.status}")
             else:
                 creditor = ChangeCreditorStatus(tenants, creditors).execute(
-                    tenant_id, options["creditor_id"], CreditorStatus(options["status"])
+                    ResolveOperationalContext(tenants).execute(tenant_id),
+                    options["creditor_id"],
+                    CreditorStatus(options["status"]),
                 )
                 self.stdout.write(f"{creditor.id} {creditor.status}")
         except TenancyError as exc:

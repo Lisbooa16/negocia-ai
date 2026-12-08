@@ -2,21 +2,30 @@ from uuid import UUID
 
 from django.db import IntegrityError, transaction
 
+from modules.tenancy.application.tenant_context import TenantContext, require_context
 from modules.tenancy.domain.entities import Creditor, normalize_reference
 from modules.tenancy.domain.enums import CreditorStatus
 from modules.tenancy.domain.exceptions import (
     CreditorNotFoundError,
     DuplicateReferenceError,
+    InvalidAttributesError,
     TenantNotFoundError,
+    TenantScopeViolationError,
 )
 from modules.tenancy.infrastructure.audit import event
 from modules.tenancy.infrastructure.django import models
 
+from .django_tenant_repository import DjangoTenantRepository
 from .integrity import is_unique_violation
 from .mapping import creditor_entity, tenant_entity
+from .tenant_scope import creditor_scope
 
 
 class DjangoCreditorRepository:
+    def _ensure_active(self, context: TenantContext) -> None:
+        require_context(context)
+        DjangoTenantRepository().get_by_id(context.tenant_id).ensure_active()
+
     def _lock_active_tenant(self, tenant_id: UUID) -> None:
         try:
             tenant = models.Tenant.objects.select_for_update().get(pk=tenant_id)
@@ -24,13 +33,17 @@ class DjangoCreditorRepository:
             raise TenantNotFoundError("Tenant not found") from exc
         tenant_entity(tenant).ensure_active()
 
-    def create(self, creditor: Creditor) -> Creditor:
+    def create(self, context: TenantContext, creditor: Creditor) -> Creditor:
+        require_context(context)
+        if creditor.tenant_id != context.tenant_id:
+            raise TenantScopeViolationError("Resource does not belong to the operation scope")
+        creditor.__post_init__()
         try:
             with transaction.atomic():
-                self._lock_active_tenant(creditor.tenant_id)
+                self._lock_active_tenant(context.tenant_id)
                 models.Creditor.objects.create(
                     id=creditor.id,
-                    tenant_id=creditor.tenant_id,
+                    tenant_id=context.tenant_id,
                     external_reference=creditor.external_reference,
                     legal_name=creditor.legal_name,
                     display_name=creditor.display_name,
@@ -52,38 +65,46 @@ class DjangoCreditorRepository:
             raise
         return creditor
 
-    def get_by_id(self, tenant_id: UUID, creditor_id: UUID) -> Creditor:
+    def get_by_id(self, context: TenantContext, creditor_id: UUID) -> Creditor:
+        self._ensure_active(context)
         try:
-            return creditor_entity(models.Creditor.objects.get(tenant_id=tenant_id, pk=creditor_id))
+            return creditor_entity(creditor_scope(context).get(pk=creditor_id))
         except models.Creditor.DoesNotExist as exc:
             raise CreditorNotFoundError("Creditor not found") from exc
 
-    def get_by_external_reference(self, tenant_id: UUID, reference: str) -> Creditor:
+    def get_by_external_reference(self, context: TenantContext, reference: str) -> Creditor:
+        self._ensure_active(context)
         try:
             return creditor_entity(
-                models.Creditor.objects.get(
-                    tenant_id=tenant_id, external_reference=normalize_reference(reference)
-                )
+                creditor_scope(context).get(external_reference=normalize_reference(reference))
             )
         except models.Creditor.DoesNotExist as exc:
             raise CreditorNotFoundError("Creditor not found") from exc
 
     def list_by_tenant(
-        self, tenant_id: UUID, status: CreditorStatus | None = None
+        self, context: TenantContext, status: CreditorStatus | None = None
     ) -> list[Creditor]:
-        rows = models.Creditor.objects.filter(tenant_id=tenant_id)
+        self._ensure_active(context)
+        rows = creditor_scope(context)
         if status is not None:
             rows = rows.filter(status=CreditorStatus(status))
         return [creditor_entity(row) for row in rows.order_by("external_reference", "id")]
 
-    def update_status(self, tenant_id: UUID, creditor_id: UUID, status: CreditorStatus) -> Creditor:
+    def update_status(
+        self, context: TenantContext, creditor_id: UUID, status: CreditorStatus
+    ) -> Creditor:
+        require_context(context)
+        try:
+            status = CreditorStatus(status)
+        except ValueError as exc:
+            raise InvalidAttributesError("Invalid creditor status") from exc
         with transaction.atomic():
-            self._lock_active_tenant(tenant_id)
-            current = self.get_by_id(tenant_id, creditor_id)
+            self._lock_active_tenant(context.tenant_id)
+            current = self.get_by_id(context, creditor_id)
             changed = current.change_status(status)
             if changed is not current:
-                models.Creditor.objects.filter(tenant_id=tenant_id, pk=creditor_id).update(
+                creditor_scope(context).filter(pk=creditor_id).update(
                     status=changed.status, updated_at=changed.updated_at
                 )
-            event("creditor.change_status", tenant_id, creditor_id)
+            event("creditor.change_status", context.tenant_id, creditor_id)
             return changed

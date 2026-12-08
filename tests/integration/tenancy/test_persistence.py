@@ -8,6 +8,7 @@ from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 
+from modules.tenancy.application.tenant_context import TenantContext
 from modules.tenancy.domain.entities import Creditor, Tenant
 from modules.tenancy.domain.enums import CreditorStatus, TenantStatus
 from modules.tenancy.domain.exceptions import (
@@ -18,6 +19,9 @@ from modules.tenancy.domain.exceptions import (
     TenantSuspendedError,
 )
 from modules.tenancy.infrastructure.django import models
+from modules.tenancy.infrastructure.repositories.django_administrative_creditor_reader import (
+    DjangoAdministrativeCreditorReader,
+)
 from modules.tenancy.infrastructure.repositories.django_creditor_repository import (
     DjangoCreditorRepository,
 )
@@ -33,7 +37,9 @@ def data():
     tenants, creditors = DjangoTenantRepository(), DjangoCreditorRepository()
     first = tenants.create(Tenant.create("Alfa", "alfa"))
     second = tenants.create(Tenant.create("Beta", "beta"))
-    creditor = creditors.create(Creditor.create(first.id, "bank", "Bank", "Display"))
+    creditor = creditors.create(
+        TenantContext(first.id), Creditor.create(first.id, "bank", "Bank", "Display")
+    )
     return tenants, creditors, first, second, creditor
 
 
@@ -41,15 +47,17 @@ def test_mapping_and_isolation(data):
     tenants, creditors, first, second, creditor = data
     assert tenants.get_by_id(first.id) == first
     assert tenants.get_by_slug(" ALFA ") == first
-    assert creditors.get_by_id(first.id, creditor.id) == creditor
-    assert creditors.get_by_external_reference(first.id, " BANK ") == creditor
-    other = creditors.create(Creditor.create(second.id, "bank", "Other"))
-    assert creditors.list_by_tenant(second.id) == [other]
-    assert creditors.list_by_tenant(first.id) == [creditor]
+    assert creditors.get_by_id(TenantContext(first.id), creditor.id) == creditor
+    assert creditors.get_by_external_reference(TenantContext(first.id), " BANK ") == creditor
+    other = creditors.create(TenantContext(second.id), Creditor.create(second.id, "bank", "Other"))
+    assert creditors.list_by_tenant(TenantContext(second.id)) == [other]
+    assert creditors.list_by_tenant(TenantContext(first.id)) == [creditor]
     for operation in [
-        lambda: creditors.get_by_id(second.id, creditor.id),
-        lambda: creditors.update_status(second.id, creditor.id, CreditorStatus.INACTIVE),
-        lambda: creditors.get_by_external_reference(first.id, "missing"),
+        lambda: creditors.get_by_id(TenantContext(second.id), creditor.id),
+        lambda: creditors.update_status(
+            TenantContext(second.id), creditor.id, CreditorStatus.INACTIVE
+        ),
+        lambda: creditors.get_by_external_reference(TenantContext(first.id), "missing"),
     ]:
         with pytest.raises(CreditorNotFoundError):
             operation()
@@ -64,38 +72,49 @@ def test_duplicates_and_rollback(data):
         with pytest.raises(DuplicateSlugError):
             tenants.create(Tenant.create("Other", "alfa"))
         with pytest.raises(DuplicateReferenceError):
-            creditors.create(Creditor.create(first.id, "BANK", "Other"))
+            creditors.create(TenantContext(first.id), Creditor.create(first.id, "BANK", "Other"))
         assert tenants.get_by_id(first.id) == first
-        assert creditors.get_by_id(first.id, creditor.id) == creditor
+        assert creditors.get_by_id(TenantContext(first.id), creditor.id) == creditor
     with patch.object(models.Tenant.objects, "create", side_effect=IntegrityError("other")):
         with pytest.raises(IntegrityError):
             tenants.create(Tenant.create("Gamma", "gamma"))
     with patch.object(models.Creditor.objects, "create", side_effect=IntegrityError("other")):
         with pytest.raises(IntegrityError):
-            creditors.create(Creditor.create(first.id, "new", "Bank"))
+            creditors.create(TenantContext(first.id), Creditor.create(first.id, "new", "Bank"))
 
 
 def test_status_and_ordering(data):
     tenants, creditors, first, _, creditor = data
-    earlier = creditors.create(Creditor.create(first.id, "aaa", "Bank"))
-    assert creditors.list_by_tenant(first.id) == [earlier, creditor]
-    inactive = creditors.update_status(first.id, creditor.id, CreditorStatus.INACTIVE)
-    assert creditors.update_status(first.id, creditor.id, CreditorStatus.INACTIVE) == inactive
-    assert creditors.list_by_tenant(first.id, CreditorStatus.INACTIVE) == [inactive]
+    earlier = creditors.create(TenantContext(first.id), Creditor.create(first.id, "aaa", "Bank"))
+    assert creditors.list_by_tenant(TenantContext(first.id)) == [earlier, creditor]
+    inactive = creditors.update_status(
+        TenantContext(first.id), creditor.id, CreditorStatus.INACTIVE
+    )
+    assert (
+        creditors.update_status(TenantContext(first.id), creditor.id, CreditorStatus.INACTIVE)
+        == inactive
+    )
+    assert creditors.list_by_tenant(TenantContext(first.id), CreditorStatus.INACTIVE) == [inactive]
     suspended = tenants.update_status(first.id, TenantStatus.SUSPENDED)
     assert tenants.update_status(first.id, TenantStatus.SUSPENDED) == suspended
-    assert len(creditors.list_by_tenant(first.id)) == 2
     with pytest.raises(TenantSuspendedError):
-        creditors.create(Creditor.create(first.id, "new", "Bank"))
+        creditors.list_by_tenant(TenantContext(first.id))
+    assert (
+        len(DjangoAdministrativeCreditorReader().list_for_administration(TenantContext(first.id)))
+        == 2
+    )
     with pytest.raises(TenantSuspendedError):
-        creditors.update_status(first.id, creditor.id, CreditorStatus.ACTIVE)
+        creditors.create(TenantContext(first.id), Creditor.create(first.id, "new", "Bank"))
+    with pytest.raises(TenantSuspendedError):
+        creditors.update_status(TenantContext(first.id), creditor.id, CreditorStatus.ACTIVE)
     tenants.update_status(first.id, TenantStatus.ACTIVE)
     assert (
-        creditors.update_status(first.id, creditor.id, CreditorStatus.ACTIVE).status
+        creditors.update_status(TenantContext(first.id), creditor.id, CreditorStatus.ACTIVE).status
         == CreditorStatus.ACTIVE
     )
+    missing_id = uuid4()
     with pytest.raises(TenantNotFoundError):
-        creditors.create(Creditor.create(uuid4(), "new", "Bank"))
+        creditors.create(TenantContext(missing_id), Creditor.create(missing_id, "new", "Bank"))
     with pytest.raises(TenantNotFoundError):
         tenants.update_status(uuid4(), TenantStatus.ACTIVE)
 
@@ -150,6 +169,8 @@ def test_commands_and_errors(data):
         "change_creditor_status", tenant_slug=first.slug, creditor_id=creditor.id, status="INACTIVE"
     )
     assert "SUSPENDED" in run("change_tenant_status", tenant_slug=first.slug, status="SUSPENDED")
+    # The existing command remains an explicit administrative read after suspension.
+    assert str(creditor.id) in run("list_creditors", tenant_slug=first.slug, status="INACTIVE")
     for command, kwargs in [
         ("create_tenant", dict(name="Duplicate", slug="alfa")),
         (
@@ -202,7 +223,7 @@ def test_existing_reference_does_not_mask_unrelated_integrity_error(data, kind):
             if kind == "tenant":
                 tenants.create(first)
             else:
-                creditors.create(creditor)
+                creditors.create(TenantContext(creditor.tenant_id), creditor)
     assert raised.value is error
 
 

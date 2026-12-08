@@ -2,6 +2,10 @@
 
 Status: aceito
 
+Complementado pelo [ADR-006](ADR-006-contexto-explicito-de-tenant.md) no NEG-17:
+os ports passam a exigir TenantContext; leitura de tenant suspenso é exclusiva
+do caminho administrativo separado.
+
 Data: 2026-12-08
 
 ## Contexto
