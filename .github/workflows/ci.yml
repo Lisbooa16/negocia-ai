@@ -54,7 +54,7 @@ jobs:
         run: |
           uv run python manage.py spectacular --validate --fail-on-warn
       
-            - name: Publish test summary
+      - name: Publish test summary
         if: always()
         run: |
           uv run --no-sync python - <<'PY'
