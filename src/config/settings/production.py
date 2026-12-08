@@ -1,10 +1,13 @@
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403
+from .persistence import configure_cache, configure_database
 
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 if len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5 or SECRET_KEY.startswith("django-insecure-"):
-    raise ImproperlyConfigured("DJANGO_SECRET_KEY must be a strong production secret (at least 50 characters).")
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY must be a strong production secret (at least 50 characters)."
+    )
 DEBUG = False
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS")
 if not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS:
@@ -23,6 +26,6 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
 
-from .persistence import configure_database, configure_cache
+
 CACHES = configure_cache(env, "negocia-production", required=True)
 DATABASES["default"] = configure_database(DATABASES["default"], env)

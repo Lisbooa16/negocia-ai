@@ -15,10 +15,15 @@ def run_production(extra, code="import django; django.setup()"):
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith("DJANGO_")
-        and key not in {"DATABASE_URL", "REDIS_URL"}
+        if not key.startswith("DJANGO_") and key not in {"DATABASE_URL", "REDIS_URL"}
     }
-    env.update({"PYTHONPATH": str(ROOT / "src"), "DJANGO_SETTINGS_MODULE": "config.settings.production", **extra})
+    env.update(
+        {
+            "PYTHONPATH": str(ROOT / "src"),
+            "DJANGO_SETTINGS_MODULE": "config.settings.production",
+            **extra,
+        }
+    )
     return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
 
 
@@ -31,18 +36,23 @@ def test_production_ignores_local_dotenv(tmp_path):
         "DATABASE_URL=postgresql://test:test@localhost/test\n",
         encoding="utf-8",
     )
-    result = run_production({
-        "PYTHONPATH": os.pathsep.join([str(tmp_path / "src"), str(ROOT / "src")]),
-    })
+    result = run_production(
+        {
+            "PYTHONPATH": os.pathsep.join([str(tmp_path / "src"), str(ROOT / "src")]),
+        }
+    )
     assert result.returncode != 0
     assert "DJANGO_SECRET_KEY" in result.stderr
 
 
-@pytest.mark.parametrize(("extra", "missing"), [
-    ({}, "DJANGO_SECRET_KEY"),
-    ({"DJANGO_SECRET_KEY": SECRET}, "DJANGO_ALLOWED_HOSTS"),
-    ({"DJANGO_SECRET_KEY": SECRET, "DJANGO_ALLOWED_HOSTS": "api.example.com"}, "DATABASE_URL"),
-])
+@pytest.mark.parametrize(
+    ("extra", "missing"),
+    [
+        ({}, "DJANGO_SECRET_KEY"),
+        ({"DJANGO_SECRET_KEY": SECRET}, "DJANGO_ALLOWED_HOSTS"),
+        ({"DJANGO_SECRET_KEY": SECRET, "DJANGO_ALLOWED_HOSTS": "api.example.com"}, "DATABASE_URL"),
+    ],
+)
 def test_required_production_configuration(extra, missing):
     result = run_production(extra)
     assert result.returncode != 0
@@ -67,19 +77,22 @@ def test_production_requires_redis(redis_url):
 
 @pytest.mark.parametrize("enabled", ["False", "True"])
 def test_production_docs_and_debug(enabled):
-    result = run_production({
-        "DJANGO_SECRET_KEY": SECRET,
-        "DJANGO_ALLOWED_HOSTS": "testserver",
-        "DATABASE_URL": "postgresql://test:test@localhost:5432/test",
-        "REDIS_URL": "redis://localhost:6379/0",
-        "DJANGO_API_DOCS_ENABLED": enabled,
-        "DJANGO_DEBUG": "True",
-    }, """import django; django.setup()
+    result = run_production(
+        {
+            "DJANGO_SECRET_KEY": SECRET,
+            "DJANGO_ALLOWED_HOSTS": "testserver",
+            "DATABASE_URL": "postgresql://test:test@localhost:5432/test",
+            "REDIS_URL": "redis://localhost:6379/0",
+            "DJANGO_API_DOCS_ENABLED": enabled,
+            "DJANGO_DEBUG": "True",
+        },
+        """import django; django.setup()
 from django.conf import settings
 from django.test import Client
 client = Client()
 print(__import__('json').dumps({'debug': settings.DEBUG, 'live': client.get('/health/live/').status_code, 'responses': [client.get(url, secure=True).status_code for url in ['/api/v1/schema/', '/api/v1/docs/']]}))
-""")
+""",
+    )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
     assert data["debug"] is False

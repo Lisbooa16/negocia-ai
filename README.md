@@ -53,7 +53,111 @@ uv run python manage.py makemigrations --check --dry-run
 uv run python manage.py spectacular --validate --fail-on-warn --file schema.yml
 ```
 
-Os testes de integração atuais usam SQLite em memória. Readiness e validação completa com PostgreSQL pertencem a NEG-13.
+### Qualidade e testes (NEG-15)
+
+Os comandos abaixo funcionam no PowerShell e em bash/zsh:
+
+```sh
+uv sync --locked
+uv run pytest tests/unit
+uv run pytest tests/integration
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src
+uv run pytest --cov=src --cov-branch
+```
+
+`tests/unit` contém verificações em Python puro, sem banco ou Redis; uma fixture
+automática bloqueia conexões de rede e pytest-django bloqueia acesso ao banco sem
+autorização explícita. O exemplo com `Decimal` demonstra apenas aritmética Python,
+sem simular regras futuras do motor. Testes que inicializam Django, incluindo os
+de configuração de produção, ficam em `tests/integration`. Os marcadores `unit`
+e `integration` são registrados e atribuídos por diretório, permitindo também
+`uv run pytest -m unit`. `tests/conftest.py` fornece fixtures compartilhadas;
+as fixtures de infraestrutura estão no diretório de integração. Use somente dados
+sintéticos: dados reais de consumidores nunca devem entrar em fixtures.
+
+Sem variáveis de serviços, integração usa SQLite em memória e LocMemCache. Para
+testar PostgreSQL/Redis como no CI, use serviços exclusivos de teste, nunca bancos
+de produção. Configure uma URL de banco dedicada (o usuário precisa poder criar
+o banco `test_...` do pytest-django) e um índice Redis reservado aos testes:
+
+```powershell
+# Windows / PowerShell; substitua as credenciais sintéticas pelas do ambiente de teste.
+$env:TEST_DATABASE_URL = "postgresql://negocia:test-password@localhost:5432/negocia_ci"
+$env:TEST_REDIS_URL = "redis://localhost:6379/15"
+uv run pytest tests/integration
+Remove-Item Env:TEST_DATABASE_URL, Env:TEST_REDIS_URL
+```
+
+```sh
+# Linux / macOS; variáveis limitadas a este comando.
+TEST_DATABASE_URL=postgresql://negocia:test-password@localhost:5432/negocia_ci \
+TEST_REDIS_URL=redis://localhost:6379/15 uv run pytest tests/integration
+```
+
+O Compose de desenvolvimento não publica as portas desses serviços no host;
+para os comandos acima, forneça instâncias de teste acessíveis nessas URLs.
+Os testes verificam liveness sem dependências, readiness com serviços disponíveis,
+expiração de cache e falhas simuladas de infraestrutura, sem mocks de regras de
+negócio. PostgreSQL usa banco temporário separado e os probes de cache usam chaves
+únicas com limpeza. O CI executa integração com PostgreSQL e Redis do próprio job.
+
+Ruff usa Python 3.11, linhas de 100 colunas, imports ordenados (`I`), erros Python
+(`E`/`F`), convenções de nomes (`N`), práticas de linguagem (`UP`), erros comuns
+(`B`) e verificações adicionais (`RUF`). Use `uv run ruff check . --fix` e
+`uv run ruff format .` para correções automáticas e revise o diff. A exceção `F405`
+é limitada aos settings compostos por imports Django; migrações permitem atributos
+mutáveis de classe gerados pelo Django (`RUF012`).
+
+Mypy usa django-stubs com os settings de teste. Domínio e aplicação, quando
+criados sob `modules/*/domain` e `modules/*/application`, exigem funções tipadas,
+chamadas tipadas e parâmetros de genéricos explícitos. A integração com Django/ORM
+é incremental: funções sem anotações ainda são permitidas fora dessas camadas,
+mas seus corpos são analisados. Somente `environ`, sem stubs, tem imports não
+tipados permitidos explicitamente. Novas exceções devem ter escopo específico.
+
+A cobertura exibe linhas e branches por arquivo/módulo, incluindo linhas ausentes;
+migrações geradas são excluídas. Para HTML use
+`uv run pytest --cov=src --cov-branch --cov-report=html` (saída em `htmlcov/`).
+O CI também gera `coverage.xml`. Ainda não há meta mínima nesta sprint: a meta
+por módulo financeiro será definida quando suas regras forem implementadas.
+Os testes de produção executados em subprocessos não entram no relatório atual.
+
+## Verificações antes do commit
+
+Com Git, uv e Python 3.11.1 disponíveis no PATH, execute na raiz do clone.
+Os comandos são os mesmos no Windows (PowerShell), Linux e macOS (bash/zsh),
+sem precisar ativar o ambiente virtual:
+
+```sh
+uv sync --locked
+uv run pre-commit install
+uv run pre-commit run --all-files
+```
+
+Instale o hook em cada novo clone. A instalação inicial dos hooks pode baixar
+dependências; as verificações normais não precisam de PostgreSQL, Redis ou Docker.
+O Ruff usa o ambiente e o lockfile do projeto, via `uv run --locked`, e lê a
+configuração do repositório. Os demais hooks têm versão fixada no arquivo
+`.pre-commit-config.yaml`.
+
+Ao executar `git commit`, os hooks verificam os arquivos preparados no staging:
+lint e formatação Python, sintaxe YAML/TOML, espaços ao final das linhas, newline
+final, marcadores de conflito e padrões de chaves privadas. A detecção de chaves
+privadas não substitui a revisão de outros segredos, como senhas e tokens.
+Lint ou YAML inválido bloqueiam o commit e precisam ser corrigidos.
+
+Se um hook modificar arquivos, o commit é interrompido. Revise as mudanças com
+`git diff`, adicione novamente somente os arquivos revisados com `git add caminho`
+e tente o commit outra vez. Para executar manualmente apenas nos arquivos staged:
+
+```sh
+uv run pre-commit run
+```
+
+Os hooks não executam pytest nem mypy. O CI continua obrigatório e independente
+da instalação local: ignorar os hooks não dispensa as verificações do CI.
 
 ## Desenvolvimento com Docker Compose
 

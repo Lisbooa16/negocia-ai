@@ -1,12 +1,11 @@
 import ast
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_dependency_direction():
-    for path in (ROOT / "src/modules").rglob("*.py"):
+def test_dependency_direction(source_root):
+    for path in (source_root / "modules").rglob("*.py"):
         layers = path.relative_to(ROOT / "src/modules").parts
         if "domain" not in layers and "application" not in layers:
             continue
@@ -23,4 +22,10 @@ def test_dependency_direction():
                 assert "infrastructure" not in parts, (path, module)
                 assert "interfaces" not in parts, (path, module)
                 if "domain" in layers:
-                    assert not {"django", "rest_framework", "drf_spectacular", "application", "adapters"}.intersection(parts), (path, module)
+                    assert not {
+                        "django",
+                        "rest_framework",
+                        "drf_spectacular",
+                        "application",
+                        "adapters",
+                    }.intersection(parts), (path, module)
