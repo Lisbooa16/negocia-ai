@@ -50,6 +50,7 @@ def test_production_docs_and_debug(enabled):
         "DJANGO_SECRET_KEY": SECRET,
         "DJANGO_ALLOWED_HOSTS": "testserver",
         "DATABASE_URL": "postgresql://test:test@localhost:5432/test",
+        "REDIS_URL": "redis://localhost:6379/0",
         "DJANGO_API_DOCS_ENABLED": enabled,
         "DJANGO_DEBUG": "True",
     }, """import django; django.setup()

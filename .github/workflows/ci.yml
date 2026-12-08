@@ -21,6 +21,22 @@ jobs:
 
     env:
       DJANGO_SETTINGS_MODULE: config.settings.test
+      TEST_DATABASE_URL: postgresql://negocia:ci-password@localhost:5432/negocia_ci
+      TEST_REDIS_URL: redis://localhost:6379/15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: negocia
+          POSTGRES_PASSWORD: ci-password
+          POSTGRES_DB: negocia_ci
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U negocia -d negocia_ci" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7.4
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
 
     steps:
       - name: Checkout repository
@@ -102,6 +118,22 @@ jobs:
 
       - name: Build and start containers
         run: docker compose up --build --wait --wait-timeout 120
+
+      - name: Apply migrations twice
+        run: |
+          docker compose exec -T api python manage.py migrate --noinput
+          docker compose exec -T api python manage.py migrate --noinput
+          curl --fail http://localhost:8000/health/ready/
+
+      - name: Check dependency outages
+        run: |
+          for dependency in redis postgres; do
+            docker compose stop "$dependency"
+            test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/health/ready/)" = 503
+            curl --fail http://localhost:8000/health/live/
+            docker compose start --wait "$dependency"
+            curl --fail http://localhost:8000/health/ready/
+          done
 
       - name: Check application health
         run: curl --fail --show-error http://localhost:8000/health/live/

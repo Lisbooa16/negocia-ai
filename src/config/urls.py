@@ -5,9 +5,7 @@ from django.views.decorators.http import require_GET
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 
-@require_GET
-def liveness(request):
-    return JsonResponse({"status": "ok"})
+from .health import liveness, readiness
 
 
 api_patterns = []
@@ -18,6 +16,7 @@ if settings.API_DOCS_ENABLED:
     ]
 
 urlpatterns = [
+    path("health/ready/", readiness, name="health-ready"),
     path("health/live/", liveness, name="health-live"),
     path("api/v1/", include(api_patterns)),
 ]
