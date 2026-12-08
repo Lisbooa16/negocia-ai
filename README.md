@@ -28,6 +28,68 @@ uv run python manage.py spectacular --validate --fail-on-warn --file schema.yml
 
 Os testes de integração atuais usam SQLite em memória. Readiness e validação completa com PostgreSQL pertencem a NEG-13.
 
+## Desenvolvimento com Docker Compose
+
+Requer Docker Engine/Docker Desktop em execução e Docker Compose v2. O Compose é
+exclusivo de desenvolvimento: monta `src` e `manage.py` e usa o reload do Django.
+A imagem instala Python 3.11.1 e dependências de runtime do `uv.lock` com
+`uv sync --locked`; a aplicação executa como usuário `app` (UID 10001).
+
+No PowerShell, na raiz do repositório:
+
+```powershell
+Copy-Item .env.example .env
+# Edite .env e substitua POSTGRES_PASSWORD por uma senha local.
+docker compose config --quiet
+docker compose build
+docker compose up --build -d
+docker compose ps
+curl.exe --fail http://localhost:8000/health/live/
+docker compose logs -f api postgres redis
+```
+
+Não sobrescreva um `.env` existente ao copiar o exemplo. `POSTGRES_PASSWORD` é
+obrigatória (ausente ou vazia impede a configuração); o valor do exemplo é
+apenas um placeholder, sem credencial real. Use letras, números, hífen e
+underscore para que a senha possa compor a URL de conexão sem codificação.
+`POSTGRES_USER` e `POSTGRES_DB` são opcionais, com padrão `negocia`.
+`API_PORT` é opcional, com padrão `8000`; se alterada, ajuste a URL do curl.
+O arquivo `.env` é ignorado pelo Git e excluído do contexto de build.
+
+O Compose define `DATABASE_URL` com host `postgres` e `REDIS_URL` com host
+`redis`, sobrepondo o SQLite do exemplo para a API. PostgreSQL 17 e Redis 7.4
+ficam acessíveis pela rede do Compose, sem publicar portas no host. A API
+publica somente em `127.0.0.1`. Ela inicia após os healthchecks `pg_isready`
+e `redis-cli ping`; seu próprio healthcheck usa `/health/live/`, que não
+valida dependências. Readiness e validação de migrações ficam em NEG-13;
+nenhuma migração roda automaticamente ao iniciar.
+
+Para reconstruir após mudar dependências ou o Dockerfile, reiniciar e parar:
+
+```powershell
+docker compose up --build -d
+docker compose restart
+docker compose stop
+docker compose start
+docker compose down
+```
+
+Alterações em `src` recarregam automaticamente. Para adicionar dependências,
+use `uv add pacote`, versione `pyproject.toml` e `uv.lock` e reconstrua a imagem.
+As ferramentas de teste continuam disponíveis no ambiente `uv` do host.
+
+O volume nomeado `postgres_data` preserva o banco entre reinícios e
+`docker compose down`/`up`. As variáveis de usuário, senha e banco inicializam
+apenas um volume novo; alterá-las em `.env` não modifica um banco já criado.
+Para limpar completamente o ambiente de desenvolvimento:
+
+```powershell
+docker compose down --volumes --remove-orphans
+```
+
+**Atenção: remover volumes apaga os dados do PostgreSQL permanentemente.**
+Redis é um cache descartável e não tem volume persistente.
+
 ## Estrutura e limites
 
 ```text
