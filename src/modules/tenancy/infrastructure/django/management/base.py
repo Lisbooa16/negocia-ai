@@ -4,6 +4,7 @@ from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError
 
+from modules.audit.domain.exceptions import AuditUnavailableError
 from modules.tenancy.application.resolve_operational_context import ResolveOperationalContext
 from modules.tenancy.application.tenant_context import TenantContext
 from modules.tenancy.application.use_cases.change_creditor_status import ChangeCreditorStatus
@@ -60,6 +61,8 @@ class OperationalCommand(BaseCommand):
         try:
             with operational_actor(options.get("actor_ref")):
                 self._execute(**options)
+        except AuditUnavailableError as exc:
+            raise CommandError("Audit temporarily unavailable; operation rolled back.") from exc
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
 
@@ -101,5 +104,10 @@ class OperationalCommand(BaseCommand):
                 )
                 self.stdout.write(f"{creditor.id} {creditor.status}")
         except TenancyError as exc:
-            event(self.action, tenant_id, options.get("creditor_id"), "rejected")
+            event(
+                self.action if self.action != "list_creditors" else "access.denied",
+                None,
+                None,
+                "rejected" if self.action != "list_creditors" else "scope",
+            )
             raise CommandError(str(exc)) from exc

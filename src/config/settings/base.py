@@ -9,6 +9,7 @@ env = environ.Env()
 
 DEBUG = False
 INSTALLED_APPS = [
+    "modules.audit.infrastructure.django.apps.AuditConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -19,6 +20,7 @@ INSTALLED_APPS = [
     "modules.tenancy.infrastructure.django.apps.TenancyConfig",
 ]
 MIDDLEWARE = [
+    "modules.audit.infrastructure.middleware.correlation.CorrelationMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",

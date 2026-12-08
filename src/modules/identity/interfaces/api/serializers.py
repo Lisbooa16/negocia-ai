@@ -43,9 +43,10 @@ class ErrorResponse(serializers.Serializer):
 
 ERROR_RESPONSES = {code: ErrorResponse for code in (400, 403, 404, 409, 429, 503)}
 AUTH_ERROR_RESPONSES = {code: ERROR_RESPONSES[code] for code in (400, 403, 429, 503)}
-BUSINESS_ERROR_RESPONSES = {code: ERROR_RESPONSES[code] for code in (400, 403, 404, 409)}
+BUSINESS_ERROR_RESPONSES = {code: ERROR_RESPONSES[code] for code in (400, 403, 404, 409, 503)}
 CSRF_HEADER = OpenApiParameter(
-    "X-CSRFToken",
+    # Match drf-spectacular's automatic header to avoid duplicate HTTP headers.
+    "X-CSRFTOKEN",
     str,
     OpenApiParameter.HEADER,
     required=True,

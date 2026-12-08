@@ -1,0 +1,74 @@
+from enum import StrEnum
+
+
+class AuditOutcome(StrEnum):
+    SUCCESS = "SUCCESS"
+    DENIED = "DENIED"
+    FAILURE = "FAILURE"
+
+
+class AuditAction(StrEnum):
+    LOGIN = "auth.login"
+    LOGOUT = "auth.logout"
+    ACCESS_DENIED = "access.denied"
+    TENANT_CREATE = "tenant.create"
+    TENANT_CHANGE_STATUS = "tenant.change_status"
+    CREDITOR_CREATE = "creditor.create"
+    CREDITOR_UPDATE = "creditor.update"
+    CREDITOR_CHANGE_STATUS = "creditor.change_status"
+    MEMBERSHIP_BOOTSTRAP = "membership.bootstrap"
+    MEMBERSHIP_CHANGE_ROLE = "membership.change_role"
+    MEMBERSHIP_CHANGE_STATUS = "membership.change_status"
+
+
+class AuditReason(StrEnum):
+    INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
+    RATE_LIMITED = "RATE_LIMITED"
+    AUTHENTICATION_UNAVAILABLE = "AUTHENTICATION_UNAVAILABLE"
+    NOT_AUTHENTICATED = "NOT_AUTHENTICATED"
+    CSRF_REJECTED = "CSRF_REJECTED"
+    MEMBERSHIP_DENIED = "MEMBERSHIP_DENIED"
+    ROLE_DENIED = "ROLE_DENIED"
+    RESOURCE_NOT_FOUND_OR_OUT_OF_SCOPE = "RESOURCE_NOT_FOUND_OR_OUT_OF_SCOPE"
+    INVALID_CONTEXT = "INVALID_CONTEXT"
+    DUPLICATE_RESOURCE = "DUPLICATE_RESOURCE"
+    BUSINESS_RULE_VIOLATION = "BUSINESS_RULE_VIOLATION"
+    PERSISTENCE_FAILURE = "PERSISTENCE_FAILURE"
+
+
+class AuditTargetType(StrEnum):
+    TENANT = "TENANT"
+    CREDITOR = "CREDITOR"
+    MEMBERSHIP = "MEMBERSHIP"
+
+
+def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason | None) -> bool:
+    if outcome == AuditOutcome.SUCCESS:
+        return reason is None and action != AuditAction.ACCESS_DENIED
+    if outcome == AuditOutcome.FAILURE:
+        return reason == AuditReason.PERSISTENCE_FAILURE or (
+            action == AuditAction.LOGIN and reason == AuditReason.AUTHENTICATION_UNAVAILABLE
+        )
+    allowed = {
+        AuditAction.LOGIN: {
+            AuditReason.INVALID_CREDENTIALS,
+            AuditReason.RATE_LIMITED,
+            AuditReason.CSRF_REJECTED,
+        },
+        AuditAction.ACCESS_DENIED: {
+            AuditReason.NOT_AUTHENTICATED,
+            AuditReason.CSRF_REJECTED,
+            AuditReason.MEMBERSHIP_DENIED,
+            AuditReason.ROLE_DENIED,
+            AuditReason.RESOURCE_NOT_FOUND_OR_OUT_OF_SCOPE,
+            AuditReason.INVALID_CONTEXT,
+        },
+    }
+    return reason in allowed.get(
+        action,
+        {
+            AuditReason.DUPLICATE_RESOURCE,
+            AuditReason.BUSINESS_RULE_VIOLATION,
+            AuditReason.INVALID_CONTEXT,
+        },
+    )

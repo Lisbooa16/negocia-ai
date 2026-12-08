@@ -7,6 +7,7 @@ from .health import liveness, readiness
 api_patterns: list[URLPattern | URLResolver] = [
     path("auth/", include("modules.identity.interfaces.api.urls")),
     path("tenants/", include("modules.tenancy.interfaces.api.urls")),
+    path("tenants/", include("modules.audit.interfaces.api.urls")),
 ]
 if settings.API_DOCS_ENABLED:
     api_patterns += [
