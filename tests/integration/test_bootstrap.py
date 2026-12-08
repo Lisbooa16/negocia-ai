@@ -26,6 +26,15 @@ def test_openapi(client):
     assert client.get("/api/v1/docs/").status_code == 200
 
 
+def test_swagger_csrf_header_matches_schema(client):
+    schema = client.get(reverse("schema"), HTTP_ACCEPT="application/vnd.oai.openapi+json").json()
+    parameters = schema["paths"]["/api/v1/auth/login/"]["post"]["parameters"]
+    csrf_headers = [p["name"] for p in parameters if p["name"].lower() == "x-csrftoken"]
+    assert csrf_headers == ["X-CSRFTOKEN"]
+    docs = client.get("/api/v1/docs/").content.decode()
+    assert 'request.headers["X-CSRFTOKEN"]' in docs
+
+
 @pytest.mark.django_db
 def test_custom_user_initial_migration():
     user = get_user_model().objects.create_user(username="bootstrap", password="test-password")
