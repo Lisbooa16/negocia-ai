@@ -17,3 +17,11 @@ dev = [
     "pytest>=9.2.0",
     "pytest-django>=4.14.0",
 ]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.uv]
+package = false
