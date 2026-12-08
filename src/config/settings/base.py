@@ -2,6 +2,8 @@ from pathlib import Path
 
 import environ
 
+from .authentication import login_settings
+
 BASE_DIR = Path(__file__).resolve().parents[3]
 env = environ.Env()
 
@@ -55,6 +57,7 @@ BUSINESS_TIME_ZONE = "America/Sao_Paulo"
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 REST_FRAMEWORK = {
+    "EXCEPTION_HANDLER": "modules.identity.interfaces.api.errors.exception_handler",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
@@ -74,6 +77,22 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"tenancy_console": {"class": "logging.StreamHandler"}},
     "loggers": {
+        "negocia.identity": {"handlers": ["tenancy_console"], "level": "INFO"},
         "negocia.tenancy": {"handlers": ["tenancy_console"], "level": "INFO"},
     },
 }
+
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+(
+    SESSION_COOKIE_AGE,
+    LOGIN_ACCOUNT_LIMIT,
+    LOGIN_ORIGIN_LIMIT,
+    LOGIN_WINDOW_SECONDS,
+    LOGIN_RATE_HMAC_KEY,
+) = login_settings(env)
+LOGIN_REDIS_URL = ""
+
+CSRF_FAILURE_VIEW = "modules.identity.interfaces.api.errors.csrf_failure"

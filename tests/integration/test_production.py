@@ -98,3 +98,26 @@ print(__import__('json').dumps({'debug': settings.DEBUG, 'live': client.get('/he
     assert data["debug"] is False
     assert data["live"] == 200
     assert data["responses"] == ([403, 403] if enabled == "True" else [404, 404])
+
+
+def test_production_session_cookie_policy():
+    result = run_production(
+        {
+            "DJANGO_SECRET_KEY": SECRET,
+            "DJANGO_ALLOWED_HOSTS": "testserver",
+            "DATABASE_URL": "postgresql://test:test@localhost/test",
+            "REDIS_URL": "redis://localhost:6379/0",
+        },
+        "import django; django.setup(); from django.conf import settings; "
+        "print(__import__('json').dumps([settings.SESSION_ENGINE, settings.SESSION_COOKIE_SECURE, "
+        "settings.CSRF_COOKIE_SECURE, settings.SESSION_COOKIE_HTTPONLY, settings.SESSION_COOKIE_SAMESITE, settings.SESSION_COOKIE_AGE]))",
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [
+        "django.contrib.sessions.backends.db",
+        True,
+        True,
+        True,
+        "Lax",
+        28800,
+    ]

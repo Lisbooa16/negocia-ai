@@ -126,3 +126,18 @@ class Creditor:
             if status == self.status
             else replace(self, status=status, updated_at=datetime.now(UTC))
         )
+
+    def update(
+        self,
+        *,
+        legal_name: str | None = None,
+        display_name: str | None = None,
+        status: CreditorStatus | None = None,
+    ) -> "Creditor":
+        candidate = replace(
+            self,
+            legal_name=self.legal_name if legal_name is None else legal_name,
+            display_name=self.display_name if display_name is None else display_name,
+            status=self.status if status is None else status,
+        )
+        return self if candidate == self else replace(candidate, updated_at=datetime.now(UTC))

@@ -28,4 +28,5 @@ CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
 
 
 CACHES = configure_cache(env, "negocia-production", required=True)
+LOGIN_REDIS_URL = env("REDIS_URL")
 DATABASES["default"] = configure_database(DATABASES["default"], env)

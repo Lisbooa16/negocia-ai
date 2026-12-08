@@ -45,6 +45,13 @@ def test_dependency_direction(source_root):
         ), path
 
 
+def test_http_never_uses_operational_authorization(source_root):
+    for path in source_root.glob("modules/*/interfaces/**/*.py"):
+        source = path.read_text(encoding="utf-8")
+        assert "ResolveOperationalContext" not in source, path
+        assert "AdministrativeCreditorReader" not in source, path
+
+
 @pytest.mark.parametrize(
     "path,source",
     [

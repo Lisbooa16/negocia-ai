@@ -16,6 +16,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "django-stubs>=5.2,<5.3",
+    "djangorestframework-stubs>=3.16,<4",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
