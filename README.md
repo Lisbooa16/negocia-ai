@@ -1,34 +1,76 @@
 # Negocia AI
 
-Ambiente com Python 3.11.1, Django 5.2 LTS e Django REST Framework, gerenciado pelo uv.
+Base de um monólito modular com Python 3.11.1, Django 5.2 LTS, DRF e drf-spectacular. Dependências e ferramentas de desenvolvimento são gerenciadas por `uv`, com versões exatas em `uv.lock`.
 
-## Instalação
+## Executar localmente
 
-Com o uv e o Python 3.11.1 instalados, execute na raiz do projeto:
+Instale o uv e o Python 3.11.1. No PowerShell, na raiz:
 
 ```powershell
 uv sync --locked
+Copy-Item .env.example .env
+uv run python manage.py check
+uv run python manage.py migrate
+uv run python manage.py runserver
 ```
 
-O ambiente virtual é criado em `.venv`. Execute comandos com `uv run`, sem precisar ativar o ambiente:
+O `manage.py` adiciona `src` ao caminho de importação. Não é necessário ativar `.venv`. O ambiente local usa SQLite por padrão; `.env` é carregado somente em desenvolvimento local sem sobrescrever variáveis já presentes no processo. Nenhum segredo real deve ser versionado.
+
+- `GET /health/live/`: `200 {"status": "ok"}`, sem acessar banco ou serviços externos.
+- `/api/v1/schema/`: schema OpenAPI em desenvolvimento.
+- `/api/v1/docs/`: Swagger UI em desenvolvimento (requer acesso à CDN para os assets).
 
 ```powershell
-uv run python --version
-uv run python -m django --version
+uv run pytest
+uv run python manage.py makemigrations --check --dry-run
+uv run python manage.py spectacular --validate --fail-on-warn --file schema.yml
 ```
 
-As dependências são definidas no `pyproject.toml`, e suas versões exatas estão no `uv.lock`. Mantenha ambos no Git, junto com `.python-version`.
+Os testes de integração atuais usam SQLite em memória. Readiness e validação completa com PostgreSQL pertencem a NEG-13.
 
-Para adicionar uma dependência:
+## Estrutura e limites
+
+```text
+manage.py
+src/
+  config/
+    settings/{base,local,test,production}.py
+    urls.py, wsgi.py, asgi.py
+  modules/
+    identity/infrastructure/django/  # User, AppConfig e migração inicial
+tests/
+  unit/
+  integration/
+docs/adr/
+```
+
+Cada contexto cresce apenas quando houver comportamento. `domain` conterá Python puro e regras de negócio, sem Django, DRF, ORM ou adaptadores. `application` orquestrará casos de uso e declarará portas, dependendo apenas do domínio. `infrastructure` implementará essas portas e a persistência. `interfaces` exporá HTTP e fará a tradução de entrada e saída. A composição das implementações concretas pertence à borda da aplicação, nunca ao domínio ou aos casos de uso. O teste de arquitetura verifica imports estáticos das camadas existentes; hoje não há domínio ou aplicação a verificar.
+
+Contextos previstos: `identity` (identidade), `tenancy` (organizações e isolamento), `debts` (dívidas), `policies` (políticas), `negotiation` (negociação e pricing), `agreements` (acordos), `payments` (pagamentos) e `channels` (canais). Os contextos se comunicam por contratos explícitos; não devem acessar ORM ou detalhes internos de outro módulo. Somente `identity` existe agora, por causa do User customizado exigido antes das primeiras migrações. A classe herda o comportamento padrão de AbstractUser, sem regras de tenant ou permissões de negócio. Autenticação de negócio será tratada em NEG-2. Nenhuma regra de negociação foi implementada.
+
+## Ambientes e produção
+
+`config.settings.local` é o padrão de `manage.py`; testes usam `config.settings.test`. WSGI e ASGI usam produção por padrão. Para servidores, configure o caminho de importação e selecione explicitamente o ambiente:
 
 ```powershell
-uv add nome-do-pacote
+$env:PYTHONPATH = "src"
+$env:DJANGO_SETTINGS_MODULE = "config.settings.production"
 ```
 
-O `requirements.txt` é uma exportação para compatibilidade. Após alterar dependências, atualize-o:
+Produção e testes não carregam `.env`; em produção, as configurações devem vir do ambiente do processo.
+
+Injete `DJANGO_SECRET_KEY` forte (mínimo 50 caracteres), `DJANGO_ALLOWED_HOSTS` com hosts explícitos e `DATABASE_URL` PostgreSQL. A inicialização falha explicitamente se faltarem. `DEBUG` fica sempre desativado em produção, mesmo se a variável pedir o contrário. HTTPS, cookies seguros e HSTS são exigidos (liveness é isento do redirecionamento HTTPS para permitir sondas HTTP); termine TLS na infraestrutura e configure encaminhamento seguro conforme o ambiente. A validação da conexão e implantação PostgreSQL será feita em NEG-13.
+
+A documentação não tem rotas em produção por padrão. Se `DJANGO_API_DOCS_ENABLED=True`, schema e Swagger exigem sessão autenticada de usuário staff; o fluxo de login de negócio não faz parte desta base. Os demais endpoints DRF exigirão autenticação por padrão, a ser detalhada em NEG-2. Liveness é público e independente de autenticação. `DJANGO_CSRF_TRUSTED_ORIGINS` recebe origens HTTPS separadas por vírgula quando necessário.
+
+Persistência e relógio do Django usam UTC (`USE_TZ=True`). Datas comerciais serão convertidas explicitamente com `zoneinfo.ZoneInfo("America/Sao_Paulo")` na fronteira apropriada; não tratar datas locais ingênuas como instantes UTC.
+
+## Dependências e decisões
+
+Versione `pyproject.toml`, `uv.lock` e `.python-version`. Para instalar sem alterar o lockfile use `uv sync --locked`. Para adicionar dependências use `uv add pacote` (ou `uv add --dev pacote`). `requirements.txt` é apenas exportação de compatibilidade:
 
 ```powershell
-uv export --format requirements-txt --no-hashes --output-file requirements.txt
+uv export --no-dev --format requirements-txt --no-hashes --output-file requirements.txt
 ```
 
-A estrutura da aplicação Django ainda não foi criada.
+Decisões: [ADR-001](docs/adr/ADR-001-monolito-modular.md), [ADR-002](docs/adr/ADR-002-arquitetura-hexagonal.md), [ADR-003](docs/adr/ADR-003-persistencia.md), [ADR-004](docs/adr/ADR-004-api-versionada.md).

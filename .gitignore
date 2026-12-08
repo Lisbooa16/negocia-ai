@@ -172,3 +172,8 @@ cython_debug/
 #.idea/
 
 # End of https://www.toptal.com/developers/gitignore/api/django
+# Local configuration and generated schema
+.env.*
+!.env.example
+schema.yml
+staticfiles/
