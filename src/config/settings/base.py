@@ -14,6 +14,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "modules.identity.infrastructure.django.apps.IdentityConfig",
+    "modules.tenancy.infrastructure.django.apps.TenancyConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -65,3 +66,14 @@ SPECTACULAR_SETTINGS = {
     "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],
 }
 API_DOCS_ENABLED = False
+
+
+# Operational events contain only identifiers, action, result and UTC timestamp.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"tenancy_console": {"class": "logging.StreamHandler"}},
+    "loggers": {
+        "negocia.tenancy": {"handlers": ["tenancy_console"], "level": "INFO"},
+    },
+}

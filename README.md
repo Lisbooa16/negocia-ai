@@ -249,9 +249,9 @@ tests/
 docs/adr/
 ```
 
-Cada contexto cresce apenas quando houver comportamento. `domain` conterá Python puro e regras de negócio, sem Django, DRF, ORM ou adaptadores. `application` orquestrará casos de uso e declarará portas, dependendo apenas do domínio. `infrastructure` implementará essas portas e a persistência. `interfaces` exporá HTTP e fará a tradução de entrada e saída. A composição das implementações concretas pertence à borda da aplicação, nunca ao domínio ou aos casos de uso. O teste de arquitetura verifica imports estáticos das camadas existentes; hoje não há domínio ou aplicação a verificar.
+Cada contexto cresce apenas quando houver comportamento. `domain` conterá Python puro e regras de negócio, sem Django, DRF, ORM ou adaptadores. `application` orquestrará casos de uso e declarará portas, dependendo apenas do domínio. `infrastructure` implementará essas portas e a persistência. `interfaces` exporá HTTP e fará a tradução de entrada e saída. A composição das implementações concretas pertence à borda da aplicação, nunca ao domínio ou aos casos de uso. O teste de arquitetura verifica imports estáticos das camadas existentes; incluindo domínio e aplicação de tenancy.
 
-Contextos previstos: `identity` (identidade), `tenancy` (organizações e isolamento), `debts` (dívidas), `policies` (políticas), `negotiation` (negociação e pricing), `agreements` (acordos), `payments` (pagamentos) e `channels` (canais). Os contextos se comunicam por contratos explícitos; não devem acessar ORM ou detalhes internos de outro módulo. Somente `identity` existe agora, por causa do User customizado exigido antes das primeiras migrações. A classe herda o comportamento padrão de AbstractUser, sem regras de tenant ou permissões de negócio. Autenticação de negócio será tratada em NEG-2. Nenhuma regra de negociação foi implementada.
+Contextos previstos: `identity` (identidade), `tenancy` (organizações e isolamento), `debts` (dívidas), `policies` (políticas), `negotiation` (negociação e pricing), `agreements` (acordos), `payments` (pagamentos) e `channels` (canais). Os contextos se comunicam por contratos explícitos; não devem acessar ORM ou detalhes internos de outro módulo. `identity` contém o User customizado; `tenancy` implementa empresas contratantes e credores. A classe herda o comportamento padrão de AbstractUser, sem regras de tenant ou permissões de negócio. Autenticação de negócio será tratada em NEG-2. Nenhuma regra de negociação foi implementada.
 
 ## Ambientes e produção
 
@@ -279,3 +279,69 @@ uv export --no-dev --format requirements-txt --no-hashes --output-file requireme
 ```
 
 Decisões: [ADR-001](docs/adr/ADR-001-monolito-modular.md), [ADR-002](docs/adr/ADR-002-arquitetura-hexagonal.md), [ADR-003](docs/adr/ADR-003-persistencia.md), [ADR-004](docs/adr/ADR-004-api-versionada.md).
+
+
+## Tenants e credores (NEG-16)
+
+O módulo `src/modules/tenancy` separa entidades Python, casos de uso, ports e
+adapters Django. Tenant representa a empresa contratante; Creditor pertence a
+um único tenant. Ambos têm UUID e datas UTC. Tenant inicia ACTIVE e pode ser
+SUSPENDED; Creditor inicia ACTIVE e pode ser INACTIVE. Suspensão preserva dados,
+bloqueia cadastro e alterações operacionais de credores, mas permite leitura.
+Não há exclusão nos casos de uso nem endpoints públicos nesta etapa.
+
+O slug é globalmente único e imutável. A referência externa é única por tenant:
+normalização `strip().casefold()`, ASCII, primeiro caractere alfanumérico e demais
+alfanuméricos, ponto, underscore ou hífen, até 100 caracteres. Slugs recebem
+`strip().lower()` e aceitam grupos alfanuméricos separados por hífen simples.
+As entidades validam nomes não vazios de até 255 caracteres. Os ports exigem
+`tenant_id` nas consultas e alterações de credores. Constraints protegem unicidade,
+FK e status; locks de tenant coordenam suspensão e operações de credores.
+Consulte [ADR-005](docs/adr/ADR-005-shared-database-multi-tenancy.md).
+
+Aplique as migrations antes dos comandos:
+
+```sh
+uv run python manage.py migrate
+uv run python manage.py create_tenant --name "Assessoria Alfa" --slug assessoria-alfa
+uv run python manage.py create_creditor --tenant-slug assessoria-alfa --external-reference banco-a --legal-name "Banco A S.A." --display-name "Banco A"
+uv run python manage.py list_creditors --tenant-slug assessoria-alfa --status ACTIVE
+uv run python manage.py change_creditor_status --tenant-slug assessoria-alfa --creditor-id <UUID> --status INACTIVE
+uv run python manage.py change_tenant_status --tenant-slug assessoria-alfa --status SUSPENDED
+uv run python manage.py change_tenant_status --tenant-slug assessoria-alfa --status ACTIVE
+```
+
+Substitua `<UUID>` pelo ID exibido no cadastro/listagem. Em Docker Compose:
+
+```sh
+docker compose up --build --wait
+docker compose exec api python manage.py migrate
+docker compose exec api python manage.py migrate
+docker compose exec api python manage.py check
+docker compose exec api python manage.py create_tenant --name "Assessoria Beta" --slug assessoria-beta
+docker compose exec api python manage.py list_creditors --tenant-slug assessoria-beta
+```
+
+Todos os cinco comandos também funcionam trocando o prefixo `uv run python` por
+`docker compose exec api python`. Erros esperados viram CommandError (saída 1);
+sucesso retorna 0. A CLI exige acesso operacional autorizado ao ambiente:
+`--tenant-slug` é escopo de dados, não identidade autenticada. Não existe ator
+verificado na CLI atual. Eventos estruturados JSON vão para `negocia.tenancy`;
+o logger já emite em INFO no console. Sucessos são emitidos apenas após commit;
+configure coleta e retenção no ambiente. Não há tabela de auditoria, payloads de
+entrada ou credenciais nos eventos.
+
+```sh
+uv run pytest tests/unit/tenancy
+uv run pytest tests/integration/tenancy
+uv run pytest --cov=src --cov-branch
+```
+
+Configure `TEST_DATABASE_URL` e `TEST_REDIS_URL` com serviços exclusivos conforme
+as instruções de testes acima. Testes unitários usam mocks dos ports sem rede ou
+banco. Integração cobre ORM, constraints, rollback, isolamento e comandos.
+Os quatro cenários concorrentes são executados somente com PostgreSQL real;
+SQLite os marca como skipped. Eles usam conexões independentes, barreiras e
+observação explícita de locks PostgreSQL. O job Backend Validation já fornece
+PostgreSQL 17 e Redis 7.4; quality permanece sem serviços e Docker Smoke Test
+aplica também a nova migration. Não foi modificada a migration do User.
