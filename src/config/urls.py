@@ -1,12 +1,8 @@
-from django.http import JsonResponse
-from django.urls import include, path
 from django.conf import settings
-from django.views.decorators.http import require_GET
+from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-
 from .health import liveness, readiness
-
 
 api_patterns = []
 if settings.API_DOCS_ENABLED:

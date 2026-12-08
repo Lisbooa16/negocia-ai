@@ -1,6 +1,6 @@
 import time
-from uuid import uuid4
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from django.core.cache import cache
@@ -19,7 +19,10 @@ def test_readiness(client):
         assert connection.settings_dict["NAME"].startswith("test_")
 
 
-@pytest.mark.parametrize("dependency", ["config.health.connection.cursor", "config.health.cache.set", "config.health.cache.get"])
+@pytest.mark.parametrize(
+    "dependency",
+    ["config.health.connection.cursor", "config.health.cache.set", "config.health.cache.get"],
+)
 @pytest.mark.django_db
 def test_dependency_failure(client, dependency):
     with patch(dependency, side_effect=RuntimeError("private credentials")):
@@ -42,3 +45,19 @@ def test_cache_expiration():
 
 def test_readiness_rejects_post(client):
     assert client.post("/health/ready/").status_code == 405
+
+
+@pytest.mark.parametrize("failure", [None, "database-result", "cache-result", "cache-delete"])
+def test_readiness_probe_results(client, dependency_probe, failure):
+    cursor, probe_cache = dependency_probe
+    if failure == "database-result":
+        cursor.fetchone.return_value = (0,)
+    elif failure == "cache-result":
+        probe_cache.get.return_value = None
+    elif failure == "cache-delete":
+        probe_cache.delete.side_effect = RuntimeError("synthetic failure")
+    response = client.get("/health/ready/")
+    assert response.status_code == (200 if failure is None else 503)
+    assert response.json() == {"status": "ready" if failure is None else "unavailable"}
+    if failure != "database-result":
+        probe_cache.delete.assert_called_once()
