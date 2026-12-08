@@ -177,3 +177,4 @@ cython_debug/
 !.env.example
 schema.yml
 staticfiles/
+*.vscode
