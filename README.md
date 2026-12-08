@@ -1,5 +1,32 @@
 # Negocia AI
 
+## Persistência e readiness (NEG-13)
+
+PostgreSQL é a fonte de verdade; Redis contém apenas dados temporários. Produção
+exige DATABASE_URL PostgreSQL e REDIS_URL. Local permite SQLite e LocMem.
+
+CACHE_TTL tem padrão 300 segundos. CACHE_KEY_PREFIX usa negocia-local,
+negocia-test ou negocia-production. DATABASE_CONNECT_TIMEOUT,
+REDIS_CONNECT_TIMEOUT e REDIS_SOCKET_TIMEOUT têm padrão 2 segundos;
+DATABASE_STATEMENT_TIMEOUT_MS tem padrão 2000 milissegundos.
+
+Testes usam TEST_DATABASE_URL e TEST_REDIS_URL, sem reutilizar as URLs normais.
+Django cria um banco test_ separado; o CI usa Redis exclusivo no banco /15.
+Sem essas variáveis os testes usam SQLite em memória e LocMem. Use somente
+serviços exclusivos de teste. Nenhum teste executa flushdb.
+
+GET /health/ready/ executa SELECT 1 e escreve, lê e remove uma chave temporária
+de cache: retorna 200 com status ready ou 503 com status unavailable, sem
+detalhes internos. GET /health/live/ independe das dependências. Ambos permitem
+somente GET e são isentos de redirecionamento HTTPS para sondas HTTP.
+
+Após docker compose up --build --wait, execute docker compose exec api python
+manage.py migrate duas vezes e consulte /health/ready/. Pare redis e postgres
+individualmente com docker compose stop: readiness deve retornar 503 e liveness
+200. Restaure com docker compose start --wait e confirme readiness 200.
+O CI valida migrações repetidas, interrupções reais e expiração do cache.
+As menções abaixo a validações futuras do NEG-13 são substituídas por este fluxo.
+
 Base de um monólito modular com Python 3.11.1, Django 5.2 LTS, DRF e drf-spectacular. Dependências e ferramentas de desenvolvimento são gerenciadas por `uv`, com versões exatas em `uv.lock`.
 
 ## Executar localmente

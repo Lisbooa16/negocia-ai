@@ -12,7 +12,12 @@ SECRET = "production-test-value-only-0123456789-abcdefghijklmnopqrstuvwxyz"
 
 
 def run_production(extra, code="import django; django.setup()"):
-    env = {key: value for key, value in os.environ.items() if not key.startswith("DJANGO_") and key != "DATABASE_URL"}
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("DJANGO_")
+        and key not in {"DATABASE_URL", "REDIS_URL"}
+    }
     env.update({"PYTHONPATH": str(ROOT / "src"), "DJANGO_SETTINGS_MODULE": "config.settings.production", **extra})
     return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
 
@@ -44,12 +49,29 @@ def test_required_production_configuration(extra, missing):
     assert missing in result.stderr
 
 
+@pytest.mark.parametrize("redis_url", [None, "", "   "])
+def test_production_requires_redis(redis_url):
+    extra = {
+        "DJANGO_SECRET_KEY": SECRET,
+        "DJANGO_ALLOWED_HOSTS": "api.example.com",
+        "DATABASE_URL": "postgresql://test:test@localhost:5432/test",
+    }
+    if redis_url is not None:
+        extra["REDIS_URL"] = redis_url
+
+    result = run_production(extra)
+
+    assert result.returncode != 0
+    assert "REDIS_URL must be configured" in result.stderr
+
+
 @pytest.mark.parametrize("enabled", ["False", "True"])
 def test_production_docs_and_debug(enabled):
     result = run_production({
         "DJANGO_SECRET_KEY": SECRET,
         "DJANGO_ALLOWED_HOSTS": "testserver",
         "DATABASE_URL": "postgresql://test:test@localhost:5432/test",
+        "REDIS_URL": "redis://localhost:6379/0",
         "DJANGO_API_DOCS_ENABLED": enabled,
         "DJANGO_DEBUG": "True",
     }, """import django; django.setup()

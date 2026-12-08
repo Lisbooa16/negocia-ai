@@ -15,10 +15,14 @@ if DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
 DATABASES["default"]["CONN_MAX_AGE"] = 60
 API_DOCS_ENABLED = env.bool("DJANGO_API_DOCS_ENABLED", default=False)
 SECURE_SSL_REDIRECT = True
-SECURE_REDIRECT_EXEMPT = [r"^health/live/$"]
+SECURE_REDIRECT_EXEMPT = [r"^health/(live|ready)/$"]
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 SECURE_HSTS_SECONDS = 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
+
+from .persistence import configure_database, configure_cache
+CACHES = configure_cache(env, "negocia-production", required=True)
+DATABASES["default"] = configure_database(DATABASES["default"], env)
