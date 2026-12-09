@@ -16,6 +16,11 @@ class AuditAction(StrEnum):
     CREDITOR_CREATE = "creditor.create"
     CREDITOR_UPDATE = "creditor.update"
     CREDITOR_CHANGE_STATUS = "creditor.change_status"
+    INVITATION_CREATE = "invitation.create"
+    INVITATION_ACCEPT = "invitation.accept"
+    INVITATION_REVOKE = "invitation.revoke"
+    INVITATION_DELIVERY_FAILED = "invitation.delivery_failed"
+    MEMBERSHIP_CREATE = "membership.create"
     MEMBERSHIP_BOOTSTRAP = "membership.bootstrap"
     MEMBERSHIP_CHANGE_ROLE = "membership.change_role"
     MEMBERSHIP_CHANGE_STATUS = "membership.change_status"
@@ -40,6 +45,7 @@ class AuditTargetType(StrEnum):
     TENANT = "TENANT"
     CREDITOR = "CREDITOR"
     MEMBERSHIP = "MEMBERSHIP"
+    INVITATION = "INVITATION"
 
 
 def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason | None) -> bool:

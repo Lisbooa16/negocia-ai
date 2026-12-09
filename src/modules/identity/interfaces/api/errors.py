@@ -6,8 +6,16 @@ from modules.audit.domain.exceptions import AuditUnavailableError, AuditValidati
 from modules.identity.domain.exceptions import (
     AccessDeniedError,
     InvalidCredentialsError,
+    InvalidMembershipError,
+    InvitationLimitedError,
+    InvitationUnavailableError,
+    LastManagerError,
     LoginLimitedError,
     LoginUnavailableError,
+)
+from modules.identity.domain.invitations import InvalidInvitationError
+from modules.identity.infrastructure.repositories.membership_management import (
+    MembershipNotFoundError,
 )
 from modules.identity.infrastructure.security.audit import security_event
 from modules.tenancy.application.tenant_context import TenantContext
@@ -36,11 +44,7 @@ def authorized_audit_tenant(request):
 def exception_handler(exc, context):
     if isinstance(exc, AuditUnavailableError) and context["request"].method in ("POST", "PATCH"):
         request = context["request"]
-        action = (
-            "auth.login"
-            if request.path.endswith("/auth/login/")
-            else ("creditor.create" if request.method == "POST" else "creditor.update")
-        )
+        action = getattr(request, "audit_action", "access.denied")
         security_event(
             action,
             actor_id=request.user.pk if request.user.is_authenticated else None,
@@ -51,6 +55,17 @@ def exception_handler(exc, context):
         security_event("access.denied", actor_id=context["request"].user.pk, result=exc.reason)
         return Response({"code": "permission_denied", "detail": "Permission denied."}, status=403)
     mapping = (
+        (InvitationLimitedError, 429, "invitation_limited", "Too many invitation attempts."),
+        (
+            InvitationUnavailableError,
+            503,
+            "invitation_unavailable",
+            "Invitations temporarily unavailable.",
+        ),
+        (InvalidInvitationError, 400, "invitation_unavailable", "Invitation unavailable."),
+        (InvalidMembershipError, 400, "invalid_payload", "Invalid membership change."),
+        (LastManagerError, 409, "last_manager", "The last active manager is protected."),
+        (MembershipNotFoundError, 404, "not_found", "Membership not found."),
         (AuditUnavailableError, 503, "audit_unavailable", "Audit temporarily unavailable."),
         (AuditValidationError, 400, "invalid_payload", "Invalid audit query."),
         (InvalidCredentialsError, 403, "invalid_credentials", "Invalid credentials."),
@@ -64,7 +79,7 @@ def exception_handler(exc, context):
     )
     for kind, status, code, detail in mapping:
         if isinstance(exc, kind):
-            if isinstance(exc, CreditorNotFoundError):
+            if isinstance(exc, (CreditorNotFoundError, MembershipNotFoundError)):
                 security_event(
                     "access.denied",
                     actor_id=context["request"].user.pk,
@@ -76,14 +91,20 @@ def exception_handler(exc, context):
                     "access.denied", actor_id=context["request"].user.pk, result="membership"
                 )
             if isinstance(exc, (DuplicateReferenceError, InvalidAttributesError)):
-                action = (
-                    "creditor.create" if context["request"].method == "POST" else "creditor.update"
-                )
+                action = context["request"].audit_action
                 security_event(
                     action,
                     actor_id=context["request"].user.pk,
                     result="duplicate" if isinstance(exc, DuplicateReferenceError) else "rejected",
                     tenant_id=authorized_audit_tenant(context["request"]),
+                )
+            if isinstance(exc, (InvalidInvitationError, InvalidMembershipError, LastManagerError)):
+                request = context["request"]
+                security_event(
+                    request.audit_action,
+                    actor_id=request.user.pk if request.user.is_authenticated else None,
+                    result="rejected",
+                    tenant_id=authorized_audit_tenant(request),
                 )
             headers = (
                 {"Retry-After": str(exc.retry_after)} if isinstance(exc, LoginLimitedError) else {}

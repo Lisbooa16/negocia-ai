@@ -17,3 +17,5 @@ DATABASES = {"default": env.db("TEST_DATABASE_URL", default="sqlite:///:memory:"
 CACHES = configure_cache(env, "negocia-test", url_variable="TEST_REDIS_URL")
 LOGIN_REDIS_URL = env("TEST_REDIS_URL", default="")
 DATABASES["default"] = configure_database(DATABASES["default"], env)
+
+EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"

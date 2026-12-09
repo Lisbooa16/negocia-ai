@@ -78,6 +78,7 @@ class CreditorListView(APIView):
         description="Manager only. Session cookie and X-CSRFToken required. Unknown/body tenant fields rejected.",
     )
     def post(self, request, tenant_id):
+        request.audit_action = "creditor.create"
         with authorized_operation(
             request.user.pk, tenant_id, "creditor:create", write=True
         ) as context:
@@ -117,6 +118,7 @@ class CreditorDetailView(APIView):
         description="Manager only. Session cookie and X-CSRFToken required. Atomic update; identifiers and external_reference are immutable.",
     )
     def patch(self, request, tenant_id, creditor_id):
+        request.audit_action = "creditor.update"
         with authorized_operation(
             request.user.pk, tenant_id, "creditor:update", write=True
         ) as context:

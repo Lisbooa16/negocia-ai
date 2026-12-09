@@ -680,3 +680,140 @@ podem alterar dados. Recomenda-se separar credenciais de migration e restringir 
 runtime a SELECT/INSERT na tabela de auditoria. Reten??o, acesso a backups, investiga??o
 e descarte exigem pol?tica aprovada; n?o h? purge autom?tico nem garantia WORM/LGPD.
 Detalhes, cat?logo, limita??es e integra??o NEG-19: [ADR-008](docs/adr/ADR-008-persistent-security-and-administrative-audit-trail.md).
+
+
+## Gerenciamento de usuários e convites (NEG-19)
+
+User é uma identidade global; role/status pertencem à Membership de cada tenant.
+Apenas Managers ativos de tenants ativos podem administrar esses vínculos. Não há
+CRUD global, exclusão física nem alteração de email/senha de terceiros. Operadores,
+staff e superusuários sem vínculo autorizado recebem 403.
+
+| Método e rota | Permissão e comportamento |
+| --- | --- |
+| GET `/api/v1/tenants/{tenant_id}/memberships/` | `membership:list`; count/offset/limit/results; filtros role/status |
+| GET `/api/v1/tenants/{tenant_id}/memberships/{id}/` | `membership:list`; ausente ou externo: 404 |
+| PATCH `/api/v1/tenants/{tenant_id}/memberships/{id}/` | `membership:manage`; somente role/status; último Manager: 409 |
+| POST `/api/v1/tenants/{tenant_id}/invitations/` | `membership:manage`; email/role; resposta genérica 202 |
+| POST `/api/v1/auth/invitations/accept/` | CSRF obrigatório, inclusive anônimo; sucesso: 201; sem login automático |
+
+Listagem: `?role=OPERATOR&status=ACTIVE&offset=0&limit=20`. Limite máximo 100;
+ordenação por created_at/id. Campos e filtros desconhecidos são rejeitados. Respostas
+não incluem email completo, senha, sessão, token, digest ou outros vínculos globais.
+
+### Configuração e entrega
+
+Use as variáveis de `.env.example`: `INVITATION_TTL_SECONDS` (86400),
+`INVITATION_ACCEPT_URL` (URL fixa do servidor), `EMAIL_BACKEND`, `EMAIL_HOST`,
+`EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`,
+`EMAIL_TIMEOUT` (10 segundos) e `DEFAULT_FROM_EMAIL`. Produção exige backend SMTP,
+URL HTTPS e timeout positivo; testes usam locmem. Desenvolvimento local usa console:
+**esse backend imprime o token; não encaminhe seu output a observabilidade compartilhada**.
+O Compose é de desenvolvimento e usa as mesmas convenções; para testar SMTP nele,
+injete explicitamente as variáveis EMAIL_* no ambiente do serviço api. Nunca versione
+credenciais. O exemplo de URL localhost é apenas local e deve ser substituído no deploy.
+
+Quotas configuráveis: `INVITATION_MANAGER_LIMIT=20`, `INVITATION_TENANT_LIMIT=100`,
+`INVITATION_ISSUE_WINDOW_SECONDS=3600`, `INVITATION_ORIGIN_LIMIT=10`,
+`INVITATION_TOKEN_LIMIT=10`, `INVITATION_ACCEPT_WINDOW_SECONDS=300`.
+Redis usa a mesma conexão de login, mas contadores independentes com HMAC/TTL. Excesso
+retorna 429 com Retry-After; Redis ou auditoria indisponível retorna 503 sem efetivar a
+operação. Apenas REMOTE_ADDR é considerado; X-Forwarded-For arbitrário é ignorado.
+
+Convite e auditoria são persistidos atomicamente. O email só é enviado após commit,
+sem SMTP dentro da transação. O convite guarda apenas SHA-256 de token com 256 bits de
+entropia. Sem frontend, o email entrega o token como texto e instrui o destinatário a
+colocá-lo no body do aceite; nunca use query string ou logs para transmitir esse segredo.
+Uma nova solicitação para o mesmo tenant/email revoga convites pendentes anteriores,
+inclusive expirados, e entrega um novo token. Um 202 confirma recebimento da solicitação,
+sem garantir entrega. Falha SMTP tenta revogar o pendente em nova transação auditada;
+convites já aceitos são preservados. Alertas `invitation_delivery_unavailable` e
+`invitation_compensation_unavailable` contém apenas IDs técnicos. No segundo caso, o
+convite pode continuar válido: investigue e reemita. Não há worker, outbox nem retry
+persistente; queda entre commit e envio também exige reemissão.
+
+### Chamadas autenticadas
+
+Obtenha cookie e token em `GET /api/v1/auth/csrf/`, faça login pelo fluxo existente e
+obtenha novamente o token CSRF após sua rotação. Nas chamadas abaixo, envie o cookie
+de sessão e `X-CSRFToken: <csrf-atual>`; exemplos são sintéticos, sem segredos reais:
+
+```http
+POST /api/v1/tenants/<tenant-uuid>/invitations/
+Content-Type: application/json
+X-CSRFToken: <csrf-atual>
+Cookie: <cookies-do-cliente>
+
+{"email":"operator@example.com","role":"OPERATOR"}
+```
+
+Novo usuário: obtenha CSRF mesmo sem sessão e envie:
+
+```http
+POST /api/v1/auth/invitations/accept/
+Content-Type: application/json
+X-CSRFToken: <csrf-atual>
+Cookie: <cookie-csrf-do-cliente>
+
+{"token":"<segredo-recebido-por-email>","username":"operator.alfa","password":"<senha-forte>"}
+```
+
+Email é derivado do convite. Django valida username e senha em relação à identidade
+candidata. Não existe autenticação automática após o 201; use o login normal.
+
+Usuário existente: faça login em sua conta, atualize CSRF e envie somente
+`{"token":"<segredo-recebido-por-email>"}` à mesma rota. A sessão deve pertencer a
+um User ativo cujo email persistido corresponda ao convite. Um cliente anônimo não
+pode tomar uma conta existente. O convite não altera senha, email, username nem
+Membership já existente; não promove nem reativa silenciosamente.
+
+Para revogar acesso, envie `{"status":"INACTIVE"}` via PATCH na Membership.
+A próxima requisição revalida o vínculo, mesmo com sessão ainda válida. Reativação é
+explícita por PATCH e exige User ativo. Alteração de papel usa `{"role":"OPERATOR"}`
+ou `{"role":"MANAGER"}`. Ambos podem mudar na mesma operação, com validação do estado
+final. O último Manager elegível (User ativo + Membership MANAGER/ACTIVE) é protegido
+por lock no Tenant. PATCH idempotente preserva updated_at e não duplica eventos.
+Não há endpoints adicionais de listagem/revogação de Invitation nesta entrega.
+
+### Emails legados e operação
+
+Antes de migrar, faça backup e interrompa escritas de identidades. A migration valida
+emails, remove espaços externos e converte ASCII para minúsculas; não altera aliases,
+IDs ou senhas. Duplicados após normalização ou formatos incompatíveis interrompem a
+migração sem escolher uma conta proprietária. Um operador autorizado deve verificar
+posse por canal confiável e corrigir o cadastro sob procedimento controlado antes de
+reexecutar. Não una contas nem apague usuários automaticamente. Emails vazios continuam
+permitidos e o login por username continua funcionando. O preenchimento desses emails
+exige o mesmo procedimento confiável, sem endpoint para Managers. A normalização não
+é reversível para a capitalização/espaços originais.
+
+ORM/SQL privilegiado pode contornar a regra do último Manager. Uma futura desativação
+global de User deve preservar essa regra em todos os tenants afetados; essa operação
+não integra o escopo atual. Consulte [ADR-009](docs/adr/ADR-009-tenant-membership-management-and-invitation-onboarding.md)
+e [entrega NEG-19](docs/NEG-19-entrega.md) para locks, riscos e resultados reais.
+
+### Validação
+
+Use PostgreSQL 17 e Redis 7.4 exclusivos de teste. No PowerShell, com URLs sintéticas
+ajustadas ao ambiente (127.0.0.1 evita resolução IPv6 lenta em algumas máquinas):
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE = "config.settings.test"
+$env:TEST_DATABASE_URL = "postgresql://negocia:test-password@127.0.0.1:55419/neg19_ci"
+$env:TEST_REDIS_URL = "redis://127.0.0.1:56419/15"
+uv sync --locked
+uv run python manage.py check
+uv run python manage.py makemigrations --check --dry-run
+uv run python manage.py spectacular --validate --fail-on-warn
+uv run pytest tests/unit
+uv run pytest tests/integration
+uv run pytest --cov=src --cov-branch
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src
+uv run pre-commit run --all-files
+```
+
+Testes de locks usam conexões PostgreSQL independentes, barreiras e espera de locks
+observada no servidor. Testes de entrega incluem commits reais além de captura de
+callbacks. SQLite não é evidência de concorrência. Nenhum teste usa flushdb.

@@ -30,3 +30,15 @@ class LoginLimitedError(IdentityError):
     def __init__(self, retry_after: int) -> None:
         self.retry_after = retry_after
         super().__init__("Too many login attempts.")
+
+
+class LastManagerError(Exception):
+    pass
+
+
+class InvitationLimitedError(LoginLimitedError):
+    pass
+
+
+class InvitationUnavailableError(LoginUnavailableError):
+    pass

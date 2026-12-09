@@ -48,4 +48,6 @@ def test_additive_migration_preserves_existing_data():
         )
         assert apps.get_model("identity", "Membership").objects.count() == 1
     finally:
-        MigrationExecutor(connection).migrate(new)
+        MigrationExecutor(connection).migrate(
+            MigrationExecutor(connection).loader.graph.leaf_nodes()
+        )

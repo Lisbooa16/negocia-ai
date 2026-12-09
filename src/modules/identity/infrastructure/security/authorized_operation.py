@@ -15,7 +15,12 @@ from modules.tenancy.infrastructure.django.models import Tenant
 
 @contextmanager
 def authorized_operation(
-    user_id: int, tenant_id: str, action: str, *, write: bool
+    user_id: int,
+    tenant_id: str,
+    action: str,
+    *,
+    write: bool,
+    target_membership_id: str | None = None,
 ) -> Iterator[TenantContext]:
     """Composition boundary: keep write authorization locks through business commit.
 
@@ -34,8 +39,23 @@ def authorized_operation(
         tenant = Tenant.objects.select_for_update().filter(pk=selected).first()
         if tenant is None or tenant.status != "ACTIVE":
             raise AccessDeniedError()
-        user = User.objects.select_for_update().filter(pk=user_id).first()
+        # Resolve the target only inside the authorized tenant and under its lock.
+        ids = [user_id]
+        if target_membership_id is not None:
+            target_user = (
+                Membership.objects.filter(pk=target_membership_id, tenant_id=selected)
+                .values_list("user_id", flat=True)
+                .first()
+            )
+            if target_user is not None:
+                ids.append(target_user)
+        locked_users = list(User.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
+        user = next((row for row in locked_users if row.pk == user_id), None)
         if user is None or not user.is_active:
             raise AccessDeniedError()
-        Membership.objects.select_for_update().filter(user_id=user_id, tenant_id=selected).first()
+        list(
+            Membership.objects.select_for_update()
+            .filter(user_id__in=ids, tenant_id=selected)
+            .order_by("pk")
+        )
         yield resolver.execute(user_id, selected, action)

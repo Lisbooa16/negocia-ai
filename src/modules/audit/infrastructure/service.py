@@ -7,6 +7,7 @@ from django.db import DatabaseError, transaction
 from modules.audit.domain.entities import AuditEvent
 from modules.audit.domain.enums import AuditAction, AuditOutcome, AuditReason, AuditTargetType
 from modules.audit.domain.exceptions import AuditUnavailableError
+from modules.audit.domain.metadata import AuditMetadata
 from modules.audit.infrastructure.correlation import correlation_id
 from modules.audit.infrastructure.repositories.events import DjangoAuditWriter
 
@@ -21,6 +22,7 @@ def record(
     tenant_id: UUID | None = None,
     resource_id: UUID | None = None,
     result: str = "success",
+    metadata: AuditMetadata | None = None,
 ) -> None:
     action = {
         "create_tenant": "tenant.create",
@@ -71,6 +73,7 @@ def record(
         target_type=target,
         target_id=resource_id if target else None,
         reason_code=reason,
+        metadata=metadata or AuditMetadata(),
     )
     if outcome == AuditOutcome.SUCCESS and action != "auth.logout":
         DjangoAuditWriter().append(event)

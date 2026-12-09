@@ -1,4 +1,5 @@
 from .base import *  # noqa: F403
+from .invitations import email_settings, invitation_settings
 from .persistence import configure_cache, configure_database
 
 # Only local development reads .env; process variables retain precedence.
@@ -24,3 +25,27 @@ SPECTACULAR_SETTINGS = {
 CACHES = configure_cache(env, "negocia-local", required=False)
 LOGIN_REDIS_URL = env("REDIS_URL", default="")
 DATABASES["default"] = configure_database(DATABASES["default"], env)
+
+# Re-read after local .env, preserving process environment precedence.
+(
+    INVITATION_TTL_SECONDS,
+    INVITATION_MANAGER_LIMIT,
+    INVITATION_TENANT_LIMIT,
+    INVITATION_ORIGIN_LIMIT,
+    INVITATION_TOKEN_LIMIT,
+    INVITATION_ISSUE_WINDOW_SECONDS,
+    INVITATION_ACCEPT_WINDOW_SECONDS,
+) = invitation_settings(env)
+INVITATION_ACCEPT_URL = env(
+    "INVITATION_ACCEPT_URL", default="https://localhost/api/v1/auth/invitations/accept/"
+)
+(
+    EMAIL_BACKEND,
+    EMAIL_HOST,
+    EMAIL_PORT,
+    EMAIL_HOST_USER,
+    EMAIL_HOST_PASSWORD,
+    EMAIL_USE_TLS,
+    EMAIL_TIMEOUT,
+    DEFAULT_FROM_EMAIL,
+) = email_settings(env, "django.core.mail.backends.console.EmailBackend")

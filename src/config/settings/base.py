@@ -3,6 +3,7 @@ from pathlib import Path
 import environ
 
 from .authentication import login_settings
+from .invitations import email_settings, invitation_settings
 
 BASE_DIR = Path(__file__).resolve().parents[3]
 env = environ.Env()
@@ -98,3 +99,27 @@ CSRF_COOKIE_SAMESITE = "Lax"
 LOGIN_REDIS_URL = ""
 
 CSRF_FAILURE_VIEW = "modules.identity.interfaces.api.errors.csrf_failure"
+
+
+(
+    INVITATION_TTL_SECONDS,
+    INVITATION_MANAGER_LIMIT,
+    INVITATION_TENANT_LIMIT,
+    INVITATION_ORIGIN_LIMIT,
+    INVITATION_TOKEN_LIMIT,
+    INVITATION_ISSUE_WINDOW_SECONDS,
+    INVITATION_ACCEPT_WINDOW_SECONDS,
+) = invitation_settings(env)
+INVITATION_ACCEPT_URL = env(
+    "INVITATION_ACCEPT_URL", default="https://localhost/api/v1/auth/invitations/accept/"
+)
+(
+    EMAIL_BACKEND,
+    EMAIL_HOST,
+    EMAIL_PORT,
+    EMAIL_HOST_USER,
+    EMAIL_HOST_PASSWORD,
+    EMAIL_USE_TLS,
+    EMAIL_TIMEOUT,
+    DEFAULT_FROM_EMAIL,
+) = email_settings(env, "django.core.mail.backends.smtp.EmailBackend")
