@@ -28,3 +28,27 @@ class DuplicatePortfolioError(Exception):
 
 class InactivePortfolioCreditorError(Exception):
     pass
+
+
+class InvalidFinancialError(ValueError):
+    pass
+
+
+class ContractNotFoundError(Exception):
+    pass
+
+
+class DebtNotFoundError(Exception):
+    pass
+
+
+class DuplicateContractError(Exception):
+    pass
+
+
+class DuplicateDebtError(Exception):
+    pass
+
+
+class FinancialRelationshipError(Exception):
+    pass
