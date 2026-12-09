@@ -30,3 +30,8 @@ CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
 CACHES = configure_cache(env, "negocia-production", required=True)
 LOGIN_REDIS_URL = env("REDIS_URL")
 DATABASES["default"] = configure_database(DATABASES["default"], env)
+
+if EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend" or EMAIL_TIMEOUT <= 0:
+    raise ImproperlyConfigured("Production invitations require SMTP and a finite positive timeout.")
+if not INVITATION_ACCEPT_URL.startswith("https://"):
+    raise ImproperlyConfigured("INVITATION_ACCEPT_URL must use HTTPS.")

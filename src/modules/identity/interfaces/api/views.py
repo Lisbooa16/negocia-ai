@@ -83,6 +83,7 @@ class LoginView(APIView):
         description="Requires CSRF cookie and X-CSRFToken, including anonymous clients. Sets HttpOnly session cookie; rotates session and CSRF. Invalid credentials: 403.",
     )
     def post(self, request):
+        request.audit_action = "auth.login"
         serializer = LoginRequest(data=request.data)
         serializer.is_valid(raise_exception=True)
         authentication = DjangoAuthentication()

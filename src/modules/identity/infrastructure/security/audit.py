@@ -5,6 +5,7 @@ from uuid import UUID
 
 from django.db import transaction
 
+from modules.audit.domain.metadata import AuditMetadata
 from modules.audit.infrastructure.service import record
 
 logger = logging.getLogger("negocia.identity")
@@ -17,7 +18,9 @@ def security_event(
     tenant_id: UUID | None = None,
     resource_id: UUID | None = None,
     result: str = "success",
+    metadata: AuditMetadata | None = None,
     actor_ref: str | None = None,
+    mandatory: bool = False,
 ) -> None:
     record(
         action,
@@ -26,6 +29,8 @@ def security_event(
         tenant_id=tenant_id,
         resource_id=resource_id,
         result=result,
+        metadata=metadata,
+        mandatory=mandatory,
     )
     payload = json.dumps(
         {

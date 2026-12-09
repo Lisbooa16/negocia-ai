@@ -1,9 +1,9 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from .enums import MembershipRole, MembershipStatus
-from .exceptions import InvalidMembershipError
+from .exceptions import InvalidMembershipError, LastManagerError
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +35,31 @@ class Membership:
     def create(cls, user_id: int, tenant_id: UUID, role: MembershipRole) -> "Membership":
         now = datetime.now(UTC)
         return cls(uuid4(), user_id, tenant_id, role, MembershipStatus.ACTIVE, now, now)
+
+    def change(
+        self,
+        role: MembershipRole,
+        status: MembershipStatus,
+        *,
+        user_active: bool,
+        other_managers: int,
+        now: datetime,
+    ) -> "Membership":
+        try:
+            role, status = MembershipRole(role), MembershipStatus(status)
+        except (ValueError, TypeError) as exc:
+            raise InvalidMembershipError("Invalid membership role or status") from exc
+        if status == MembershipStatus.ACTIVE and not user_active:
+            raise InvalidMembershipError("An active user is required.")
+        eligible_before = self.role == MembershipRole.MANAGER and self.is_active and user_active
+        eligible_after = (
+            role == MembershipRole.MANAGER and status == MembershipStatus.ACTIVE and user_active
+        )
+        if eligible_before and not eligible_after and other_managers == 0:
+            raise LastManagerError("The last active manager is protected.")
+        if (role, status) == (self.role, self.status):
+            return self
+        return replace(self, role=role, status=status, updated_at=now)
 
     @property
     def is_active(self) -> bool:

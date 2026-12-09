@@ -16,6 +16,11 @@ class AuditAction(StrEnum):
     CREDITOR_CREATE = "creditor.create"
     CREDITOR_UPDATE = "creditor.update"
     CREDITOR_CHANGE_STATUS = "creditor.change_status"
+    INVITATION_CREATE = "invitation.create"
+    INVITATION_ACCEPT = "invitation.accept"
+    INVITATION_REVOKE = "invitation.revoke"
+    INVITATION_DELIVERY_FAILED = "invitation.delivery_failed"
+    MEMBERSHIP_CREATE = "membership.create"
     MEMBERSHIP_BOOTSTRAP = "membership.bootstrap"
     MEMBERSHIP_CHANGE_ROLE = "membership.change_role"
     MEMBERSHIP_CHANGE_STATUS = "membership.change_status"
@@ -25,6 +30,8 @@ class AuditReason(StrEnum):
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     RATE_LIMITED = "RATE_LIMITED"
     AUTHENTICATION_UNAVAILABLE = "AUTHENTICATION_UNAVAILABLE"
+    DELIVERY_UNAVAILABLE = "DELIVERY_UNAVAILABLE"
+    RATE_LIMITER_UNAVAILABLE = "RATE_LIMITER_UNAVAILABLE"
     NOT_AUTHENTICATED = "NOT_AUTHENTICATED"
     CSRF_REJECTED = "CSRF_REJECTED"
     MEMBERSHIP_DENIED = "MEMBERSHIP_DENIED"
@@ -40,15 +47,30 @@ class AuditTargetType(StrEnum):
     TENANT = "TENANT"
     CREDITOR = "CREDITOR"
     MEMBERSHIP = "MEMBERSHIP"
+    INVITATION = "INVITATION"
 
 
 def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason | None) -> bool:
     if outcome == AuditOutcome.SUCCESS:
         return reason is None and action != AuditAction.ACCESS_DENIED
     if outcome == AuditOutcome.FAILURE:
-        return reason == AuditReason.PERSISTENCE_FAILURE or (
-            action == AuditAction.LOGIN and reason == AuditReason.AUTHENTICATION_UNAVAILABLE
+        return (
+            reason == AuditReason.PERSISTENCE_FAILURE
+            or (action == AuditAction.LOGIN and reason == AuditReason.AUTHENTICATION_UNAVAILABLE)
+            or (
+                action == AuditAction.INVITATION_DELIVERY_FAILED
+                and reason == AuditReason.DELIVERY_UNAVAILABLE
+            )
+            or (
+                action in (AuditAction.INVITATION_CREATE, AuditAction.INVITATION_ACCEPT)
+                and reason == AuditReason.RATE_LIMITER_UNAVAILABLE
+            )
         )
+    if (
+        action in (AuditAction.INVITATION_CREATE, AuditAction.INVITATION_ACCEPT)
+        and reason == AuditReason.RATE_LIMITED
+    ):
+        return True
     allowed = {
         AuditAction.LOGIN: {
             AuditReason.INVALID_CREDENTIALS,
