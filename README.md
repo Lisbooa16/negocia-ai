@@ -1,5 +1,94 @@
 # Negocia AI
 
+## Consumidores — NEG-21
+
+O módulo `debts` implementa Customer como identidade de negócio independente de
+User/Membership. Persiste UUID, tenant, nome, fingerprint HMAC do CPF, versão e
+timestamps UTC. Nenhum CPF original é persistido ou recuperável. Nome continua
+sendo dado pessoal e fingerprint é pseudonimizado. Consulte
+[ADR-010](docs/adr/ADR-010-customer-identity-and-tenant-scoped-cpf-protection.md) e
+[relatório de entrega](docs/NEG-21-entrega.md).
+
+Configure uma chave aleatória independente de `DJANGO_SECRET_KEY` e
+`LOGIN_RATE_HMAC_KEY`, em Base64, com pelo menos 32 bytes. Para gerar localmente:
+
+```powershell
+uv run python -c "import secrets, base64; print(base64.b64encode(secrets.token_bytes(32)).decode('ascii'))"
+```
+
+Guarde somente no `.env` local ignorado pelo Git ou no gerenciador de segredos em
+produção. Configure `CUSTOMER_CPF_HMAC_KEY=<chave gerada>` e
+`CUSTOMER_CPF_HMAC_KEY_VERSION=v1`. Não copie a chave sintética dos testes. Produção
+falha ao iniciar com configuração inválida. Local permite setup, mas cadastros
+retornam 503 se a configuração estiver ausente, inválida ou não inicializada.
+
+Produção também rejeita a chave pública dos testes, chaves com todos os bytes iguais
+e reutilização de SECRET_KEY, LOGIN_RATE_HMAC_KEY ou senhas configuradas de SMTP,
+PostgreSQL e Redis (comparando texto e material Base64 decodificado). Essas barreiras
+detectam erros óbvios; não comprovam entropia. Gere a chave com fonte criptograficamente
+segura e armazene-a em secret manager com acesso restrito.
+
+Depois de aplicar migrations, inicialize explicitamente o registro de consistência:
+
+```sh
+uv run python manage.py migrate
+uv run python manage.py initialize_customer_cpf_key
+# Em Compose, com as variáveis configuradas antes de iniciar o container:
+docker compose exec api python manage.py initialize_customer_cpf_key
+```
+
+Repetir o comando com a mesma chave/versão é seguro. Alteração incompatível é
+bloqueada, inclusive entre workers; registro ausente com consumidores existentes
+exige recuperação controlada. Nunca apague o registro para trocar a chave. Sem CPF
+reversível, rotação exige reobtenção autorizada/reimportação e reconciliação dos
+UUIDs existentes. A ADR descreve a futura migração; rotação e correção de CPF não
+estão implementadas.
+
+No deploy, depois de migrar e antes de liberar tráfego de cadastro, execute
+`initialize_customer_cpf_key` com os mesmos secrets/versão usados pelos workers.
+Um código de saída diferente de zero deve impedir a liberação do tráfego. O comando
+verifica a âncora existente e nunca troca a chave para corrigir uma divergência.
+
+| Endpoint | Contrato |
+| --- | --- |
+| GET `/api/v1/tenants/{tenant_id}/customers/` | offset >= 0, limit 1–100 (padrão 20), ordem created_at/id |
+| POST `/api/v1/tenants/{tenant_id}/customers/` | `{"full_name":"Consumidor Exemplo","cpf":"00000000191"}`; 201 |
+| GET `/api/v1/tenants/{tenant_id}/customers/{customer_id}/` | UUID, full_name, created_at, updated_at; 200 |
+| PATCH `/api/v1/tenants/{tenant_id}/customers/{customer_id}/` | `{"full_name":"Outro Nome"}`; 200, sem evento/timestamp novo em no-op |
+
+O CPF acima é uma fixture matemática sintética, sem afirmação de identidade civil.
+Aceita onze dígitos ASCII ou pontuação convencional; CPF é write-only. Sessão e
+`X-CSRFToken` são obrigatórios nas mutações, conforme o fluxo de autenticação abaixo.
+Não há DELETE, consulta pública por CPF, filtros desconhecidos ou CPF em query string.
+Respostas contêm `Cache-Control: no-store, private` e `X-Correlation-ID`.
+
+| Permissão | Manager | Operator |
+| --- | --- | --- |
+| customer:list / customer:read | Sim | Sim |
+| customer:create / customer:update | Sim | Não |
+
+User/Membership/Tenant devem estar ativos; superuser sem vínculo recebe 403.
+Erros usam `{"code":"...","detail":"..."}` sanitizado: payload/CPF/nome inválido
+400, acesso/CSRF 403, UUID ausente ou externo 404 idêntico, duplicidade no tenant
+409 (`conflict`), falha de auditoria 503 (`audit_unavailable`), configuração HMAC
+503 (`customer_identity_unavailable`), falha de persistência 503. Mesmo CPF em tenants
+distintos é permitido; identidade, tenant e timestamps não são editáveis pelo cliente.
+
+Criação/alteração e auditoria confirmam juntas; falha obrigatória reverte a mutação.
+Antes do piloto, definir retenção e revisar sanitização de logs, SQL, proxies, APM
+e captura de payloads JSON. HMAC não estabelece conformidade integral com a LGPD.
+
+```sh
+uv run pytest tests/unit/debts
+uv run pytest tests/integration/debts
+uv run pytest --cov=src --cov-branch --cov-report=term-missing
+```
+
+Integração e concorrência exigem PostgreSQL 17 e Redis 7.4 exclusivos conforme as
+variáveis `TEST_DATABASE_URL`/`TEST_REDIS_URL` documentadas abaixo. SQLite não é
+evidência de locks. Os três jobs existentes do CI foram preservados; o smoke
+inicializa e verifica a chave sintética duas vezes após as migrations.
+
 ## Persistência e readiness (NEG-13)
 
 PostgreSQL é a fonte de verdade; Redis contém apenas dados temporários. Produção

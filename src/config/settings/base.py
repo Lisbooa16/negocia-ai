@@ -19,6 +19,7 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "modules.identity.infrastructure.django.apps.IdentityConfig",
     "modules.tenancy.infrastructure.django.apps.TenancyConfig",
+    "modules.debts.infrastructure.django.apps.DebtsConfig",
 ]
 MIDDLEWARE = [
     "modules.audit.infrastructure.middleware.correlation.CorrelationMiddleware",

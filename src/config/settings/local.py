@@ -4,6 +4,8 @@ from .persistence import configure_cache, configure_database
 
 # Only local development reads .env; process variables retain precedence.
 env.read_env(BASE_DIR / ".env", overwrite=False)
+CUSTOMER_CPF_HMAC_KEY = env("CUSTOMER_CPF_HMAC_KEY", default="")
+CUSTOMER_CPF_HMAC_KEY_VERSION = env("CUSTOMER_CPF_HMAC_KEY_VERSION", default="")
 (
     SESSION_COOKIE_AGE,
     LOGIN_ACCOUNT_LIMIT,

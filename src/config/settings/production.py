@@ -1,6 +1,9 @@
+from urllib.parse import unquote, urlsplit
+
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403
+from .customers import validate_customer_key
 from .persistence import configure_cache, configure_database
 
 SECRET_KEY = env("DJANGO_SECRET_KEY")
@@ -35,3 +38,17 @@ if EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend" or EMAIL_TIMEO
     raise ImproperlyConfigured("Production invitations require SMTP and a finite positive timeout.")
 if not INVITATION_ACCEPT_URL.startswith("https://"):
     raise ImproperlyConfigured("INVITATION_ACCEPT_URL must use HTTPS.")
+
+CUSTOMER_CPF_HMAC_KEY = env("CUSTOMER_CPF_HMAC_KEY", default="")
+CUSTOMER_CPF_HMAC_KEY_VERSION = env("CUSTOMER_CPF_HMAC_KEY_VERSION", default="")
+validate_customer_key(
+    CUSTOMER_CPF_HMAC_KEY,
+    CUSTOMER_CPF_HMAC_KEY_VERSION,
+    other_secrets=(
+        SECRET_KEY,
+        LOGIN_RATE_HMAC_KEY,
+        EMAIL_HOST_PASSWORD,
+        DATABASES["default"].get("PASSWORD", ""),
+        unquote(urlsplit(LOGIN_REDIS_URL).password or ""),
+    ),
+)

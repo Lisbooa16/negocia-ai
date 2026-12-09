@@ -9,6 +9,8 @@ services:
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,[::1]
       DATABASE_URL: postgresql://${POSTGRES_USER:-negocia}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-negocia}
       REDIS_URL: redis://redis:6379/0
+      CUSTOMER_CPF_HMAC_KEY: ${CUSTOMER_CPF_HMAC_KEY:-}
+      CUSTOMER_CPF_HMAC_KEY_VERSION: ${CUSTOMER_CPF_HMAC_KEY_VERSION:-}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:

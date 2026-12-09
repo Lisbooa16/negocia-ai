@@ -19,3 +19,7 @@ LOGIN_REDIS_URL = env("TEST_REDIS_URL", default="")
 DATABASES["default"] = configure_database(DATABASES["default"], env)
 
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+
+# Dedicated synthetic key, never inherited from a developer or deployment secret.
+CUSTOMER_CPF_HMAC_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+CUSTOMER_CPF_HMAC_KEY_VERSION = "v1"
