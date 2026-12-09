@@ -37,6 +37,14 @@ def scope(context: TenantContext):
 
 
 class DjangoCustomerRepository:
+    """Trusted application adapter, not an authentication/role authorization boundary.
+
+    HTTP callers must enter authorized_operation and keep its write transaction
+    open through the mutation. Operational callers must establish authorization
+    explicitly before constructing TenantContext. require_context validates scope
+    shape; construction alone never proves actor permissions.
+    """
+
     def _ensure_active(self, context: TenantContext) -> None:
         require_context(context)
         DjangoTenantRepository().get_by_id(context.tenant_id).ensure_active()

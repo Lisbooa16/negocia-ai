@@ -196,7 +196,34 @@ antes de existir essa necessidade.
 
 Os jobs Fast quality checks, Backend Validation e Docker Smoke Test foram preservados.
 As validações acima são locais; execução remota do GitHub Actions não foi disparada
-nem declarada aprovada. Código permanece na branch solicitada, sem commit, push ou merge.
+nem declarada aprovada nessa etapa. A entrega inicial foi preparada na branch solicitada.
+
+## Ajustes do code review P2 — proteção da chave em produção
+
+Produção passa a rejeitar a chave sintética pública do repositório, chaves compostas
+por um único byte repetido e reutilização de SECRET_KEY, LOGIN_RATE_HMAC_KEY e senhas
+configuradas de SMTP, PostgreSQL e Redis. A comparação considera tanto o texto literal
+quanto a representação Base64 decodificada, com erros sanitizados e variáveis marcadas
+como sensíveis. Essas barreiras não comprovam entropia; geração criptograficamente
+segura e secret manager continuam obrigatórios.
+
+Testes de configuração de produção agora usam chave aleatória gerada durante a
+execução. A fixture pública permanece apenas nos settings de teste e no smoke com
+settings locais. Foram adicionadas 17 regressões, incluindo bytes repetidos com
+32/64 bytes e reutilização de cinco tipos de segredo em duas representações.
+
+Validação desta revisão: 32 testes de configuração de produção aprovados, 330
+unitários aprovados, Django check e ausência de migrations pendentes, Ruff, Mypy
+(184 arquivos) e pre-commit aprovados. A suíte completa de 788 testes e a cobertura
+da seção anterior pertencem à validação inicial; não foram reexecutadas localmente
+para esta alteração restrita à configuração de produção. O total coletado passa
+a 805 testes; a execução completa ficará no CI após o push solicitado pelo usuário.
+
+As recomendações não bloqueantes também foram incorporadas: README/ADR exigem
+verificação da âncora antes da liberação de tráfego, e o repository documenta que
+TenantContext valida escopo, mas não autentica nem autoriza o ator. Chamadores HTTP
+devem manter authorized_operation e sua transação durante as mutações; chamadores
+operacionais devem estabelecer autorização explicitamente.
 
 ## Limitações, riscos e integrações futuras
 

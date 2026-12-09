@@ -22,6 +22,12 @@ produção. Configure `CUSTOMER_CPF_HMAC_KEY=<chave gerada>` e
 falha ao iniciar com configuração inválida. Local permite setup, mas cadastros
 retornam 503 se a configuração estiver ausente, inválida ou não inicializada.
 
+Produção também rejeita a chave pública dos testes, chaves com todos os bytes iguais
+e reutilização de SECRET_KEY, LOGIN_RATE_HMAC_KEY ou senhas configuradas de SMTP,
+PostgreSQL e Redis (comparando texto e material Base64 decodificado). Essas barreiras
+detectam erros óbvios; não comprovam entropia. Gere a chave com fonte criptograficamente
+segura e armazene-a em secret manager com acesso restrito.
+
 Depois de aplicar migrations, inicialize explicitamente o registro de consistência:
 
 ```sh
@@ -37,6 +43,11 @@ exige recuperação controlada. Nunca apague o registro para trocar a chave. Sem
 reversível, rotação exige reobtenção autorizada/reimportação e reconciliação dos
 UUIDs existentes. A ADR descreve a futura migração; rotação e correção de CPF não
 estão implementadas.
+
+No deploy, depois de migrar e antes de liberar tráfego de cadastro, execute
+`initialize_customer_cpf_key` com os mesmos secrets/versão usados pelos workers.
+Um código de saída diferente de zero deve impedir a liberação do tráfego. O comando
+verifica a âncora existente e nunca troca a chave para corrigir uma divergência.
 
 | Endpoint | Contrato |
 | --- | --- |

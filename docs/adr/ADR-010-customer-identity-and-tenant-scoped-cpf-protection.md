@@ -49,9 +49,21 @@ setup; customer creation fails closed with 503 until configured and initialized.
 Tests inject a dedicated synthetic key. Never reuse another secret or version a
 changed key without a controlled identity migration.
 
+Production additionally rejects the public test key (bytes 0 through 31), keys
+consisting of a single repeated byte, and reuse of configured Django/login secrets
+or SMTP/PostgreSQL/Redis passwords. Comparisons cover literal UTF-8 and decoded
+Base64 representations and errors never include key material. These are safeguards
+against obvious configuration mistakes, not proof of entropy. Secure random
+generation and restricted secret-manager storage remain operational requirements.
+Production configuration tests generate fresh random keys; the published fixture
+remains limited to test settings and the local-settings Docker smoke test.
+
 ## Persisted trust anchor and bootstrap
 
 After migrations an authorized deploy operator runs `initialize_customer_cpf_key`.
+Run it with the deployed worker configuration before releasing customer-create
+traffic; a nonzero exit status must block that release. On existing installations
+it verifies the anchor without replacing it or rotating identities.
 It creates singleton row id=1, storing version and a verifier, never the key:
 
 ```text
