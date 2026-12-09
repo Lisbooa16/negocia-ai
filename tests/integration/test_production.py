@@ -1,5 +1,7 @@
+import base64
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -9,6 +11,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SECRET = "production-test-value-only-0123456789-abcdefghijklmnopqrstuvwxyz"
+PUBLIC_CUSTOMER_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+FRESH_CUSTOMER_KEY = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
 
 
 def run_production(extra, code="import django; django.setup()"):
@@ -21,7 +25,7 @@ def run_production(extra, code="import django; django.setup()"):
         {
             "PYTHONPATH": str(ROOT / "src"),
             "DJANGO_SETTINGS_MODULE": "config.settings.production",
-            "CUSTOMER_CPF_HMAC_KEY": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "CUSTOMER_CPF_HMAC_KEY": FRESH_CUSTOMER_KEY,
             "CUSTOMER_CPF_HMAC_KEY_VERSION": "v1",
             **extra,
         }
@@ -131,8 +135,8 @@ def test_production_session_cookie_policy():
         ("", "v1"),
         ("invalid!", "v1"),
         ("c2hvcnQ=", "v1"),
-        ("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", ""),
-        ("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", "invalid/version"),
+        (FRESH_CUSTOMER_KEY, ""),
+        (FRESH_CUSTOMER_KEY, "invalid/version"),
     ],
 )
 def test_production_requires_customer_key(key, version):
@@ -148,3 +152,74 @@ def test_production_requires_customer_key(key, version):
     )
     assert result.returncode != 0
     assert "CUSTOMER_CPF_HMAC_KEY" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        PUBLIC_CUSTOMER_KEY,
+        *[
+            base64.b64encode(bytes([byte]) * size).decode("ascii")
+            for byte in (0, 65, 255)
+            for size in (32, 64)
+        ],
+    ],
+)
+def test_production_rejects_public_and_repeated_customer_keys(key):
+    result = run_production(
+        {
+            "DJANGO_SECRET_KEY": SECRET,
+            "DJANGO_ALLOWED_HOSTS": "api.example.com",
+            "DATABASE_URL": "postgresql://test:test@localhost/test",
+            "REDIS_URL": "redis://localhost:6379/0",
+            "CUSTOMER_CPF_HMAC_KEY": key,
+        }
+    )
+    assert result.returncode != 0
+    assert "CUSTOMER_CPF_HMAC_KEY must be an independent random key" in result.stderr
+    assert key not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "DJANGO_SECRET_KEY",
+        "LOGIN_RATE_HMAC_KEY",
+        "EMAIL_HOST_PASSWORD",
+        "DATABASE_PASSWORD",
+        "REDIS_PASSWORD",
+    ],
+)
+@pytest.mark.parametrize("representation", ["literal", "base64"])
+def test_production_rejects_reused_customer_secrets(setting, representation):
+    secret = (
+        SECRET
+        if representation == "literal"
+        else base64.b64encode(secrets.token_bytes(48)).decode("ascii")
+    )
+    key = (
+        base64.b64encode(secret.encode("ascii")).decode("ascii")
+        if representation == "literal"
+        else secret
+    )
+    extra = {
+        "DJANGO_SECRET_KEY": SECRET,
+        "DJANGO_ALLOWED_HOSTS": "api.example.com",
+        "DATABASE_URL": "postgresql://test:test@localhost/test",
+        "REDIS_URL": "redis://localhost:6379/0",
+        "CUSTOMER_CPF_HMAC_KEY": key,
+    }
+    if setting == "DATABASE_PASSWORD":
+        from urllib.parse import quote
+
+        extra["DATABASE_URL"] = f"postgresql://test:{quote(secret, safe='')}@localhost/test"
+    elif setting == "REDIS_PASSWORD":
+        from urllib.parse import quote
+
+        extra["REDIS_URL"] = f"redis://:{quote(secret, safe='')}@localhost:6379/0"
+    else:
+        extra[setting] = secret
+    result = run_production(extra)
+    assert result.returncode != 0
+    assert "CUSTOMER_CPF_HMAC_KEY must be an independent random key" in result.stderr
+    assert key not in result.stderr and secret not in result.stderr
