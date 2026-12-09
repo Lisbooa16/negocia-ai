@@ -44,6 +44,7 @@ class Creditor(models.Model):
 
     class Meta:
         constraints: ClassVar = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="creditor_tenant_id_unique"),
             models.UniqueConstraint(
                 fields=["tenant", "external_reference"], name="tenancy_creditor_reference_unique"
             ),

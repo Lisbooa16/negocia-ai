@@ -50,3 +50,49 @@ class CustomerCPFKey(models.Model):
                 condition=Q(verifier__regex=r"^[0-9a-f]{64}$"), name="customer_key_verifier_shape"
             ),
         ]
+
+
+class Portfolio(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    tenant = models.ForeignKey(
+        "tenancy.Tenant", on_delete=models.PROTECT, db_index=False, editable=False
+    )
+    creditor = models.ForeignKey("tenancy.Creditor", on_delete=models.PROTECT, editable=False)
+    external_reference = models.CharField(max_length=100, editable=False)
+    name = models.CharField(max_length=255)
+    status = models.CharField(
+        max_length=8, choices=[("ACTIVE", "ACTIVE"), ("INACTIVE", "INACTIVE")], default="ACTIVE"
+    )
+    created_at = models.DateTimeField(editable=False)
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        indexes: ClassVar = [
+            models.Index(fields=["tenant", "created_at", "id"], name="portfolio_tenant_page_idx"),
+            models.Index(
+                fields=["tenant", "creditor", "status"], name="portfolio_creditor_status_idx"
+            ),
+        ]
+        constraints: ClassVar = [
+            models.UniqueConstraint(
+                fields=["tenant", "creditor", "external_reference"],
+                name="portfolio_reference_unique",
+            ),
+            models.UniqueConstraint(
+                fields=["tenant", "creditor", "id"], name="portfolio_tenant_creditor_id_unique"
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=["ACTIVE", "INACTIVE"]), name="portfolio_status_valid"
+            ),
+            models.CheckConstraint(
+                condition=Q(name__regex=r"[^\s]"), name="portfolio_nonempty_name"
+            ),
+            models.CheckConstraint(
+                condition=Q(external_reference__regex=r"^[a-z0-9][a-z0-9._-]{0,99}$")
+                & ~Q(external_reference__regex=r"[^a-z0-9._-]"),
+                name="portfolio_valid_reference",
+            ),
+            models.CheckConstraint(
+                condition=Q(updated_at__gte=F("created_at")), name="portfolio_timestamp_order"
+            ),
+        ]

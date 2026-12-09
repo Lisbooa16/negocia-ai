@@ -32,6 +32,7 @@ def record(
         "change_creditor_status": "creditor.change_status",
     }.get(action, action)
     reasons = {
+        "invalid_context": AuditReason.INVALID_CONTEXT,
         "limited": AuditReason.RATE_LIMITED,
         "unavailable": AuditReason.AUTHENTICATION_UNAVAILABLE,
         "membership": AuditReason.MEMBERSHIP_DENIED,
