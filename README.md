@@ -1,5 +1,82 @@
 # Negocia AI
 
+## Contratos, dívidas e saldo inicial — NEG-23
+
+O módulo debts cadastra Contract, Debt e DebtBalanceVersion inicial, com valores
+exatos, vínculos compostos e auditoria transacional. Consulte a
+[ADR-012](docs/adr/ADR-012-contracts-debts-and-initial-financial-balance-history.md)
+e o [relatório NEG-23](docs/NEG-23-entrega.md).
+
+| Endpoint | Contrato |
+| --- | --- |
+| GET `/api/v1/tenants/{tenant_id}/contracts/` | Filtros creditor_id/customer_id; count/offset/limit/results |
+| POST `/api/v1/tenants/{tenant_id}/contracts/` | creditor_id/customer_id/external_reference; 201 |
+| GET `/api/v1/tenants/{tenant_id}/contracts/{contract_id}/` | id/creditor_id/customer_id/external_reference/created_at/updated_at |
+| GET `/api/v1/tenants/{tenant_id}/debts/` | Filtros creditor_id/customer_id/contract_id/portfolio_id/status/due_date_from/due_date_to |
+| POST `/api/v1/tenants/{tenant_id}/debts/` | Payload abaixo; 201, OPEN, balance_version=1 |
+| GET `/api/v1/tenants/{tenant_id}/debts/{debt_id}/` | id/creditor_id/contract_id/portfolio_id/referência/valores/moeda/vencimento/status/versão/timestamps |
+
+| Permissões | Manager | Operator |
+| --- | --- | --- |
+| contract:list/read; debt:list/read | Sim | Sim |
+| contract:create; debt:create | Sim | Não |
+
+Exemplo sintético de POST Contract:
+
+```json
+{"creditor_id":"00000000-0000-4000-8000-000000000001","customer_id":"00000000-0000-4000-8000-000000000002","external_reference":"contract-001"}
+```
+
+Exemplo sintético de POST Debt:
+
+```json
+{
+  "contract_id": "00000000-0000-4000-8000-000000000003",
+  "portfolio_id": "00000000-0000-4000-8000-000000000004",
+  "external_reference": "debt-001",
+  "original_amount": "5000.00",
+  "outstanding_amount": "5500.00",
+  "currency": "BRL",
+  "due_date": "2026-08-10"
+}
+```
+
+A dívida deriva creditor_id do contrato e customer_id pelo relacionamento; nenhum
+desses campos é aceito no body de Debt. Contrato e carteira devem pertencer ao mesmo
+credor e tenant. Cadastro exige tenant/credor ativos e carteira ativa para Debt.
+Inativação posterior preserva o histórico e a leitura administrativa autorizada.
+Cadastrar contrato por Customer UUID não exige recalcular fingerprint nem chave CPF.
+
+Valores JSON são **strings**, positivos, com até duas casas decimais e limite
+`9999999999999999.99`; respostas usam duas casas, por exemplo `"5500.00"`. Saldo
+pode superar o valor original. Números JSON, booleanos, expoentes, NaN, infinidades,
+escala excessiva e overflow são rejeitados sem arredondamento. Domínio usa Decimal;
+PostgreSQL usa numeric(18,2) e CHECKs com limites finitos. SQL privilegiado com escala
+excessiva pode ser arredondado pelo PostgreSQL: a rejeição ocorre antes, na aplicação.
+Moeda única BRL. Vencimento exige YYYY-MM-DD; datas passadas/futuras são válidas,
+sem cálculo de juros ou de elegibilidade para negociação.
+
+Listas usam paginação SQL, ordem created_at/id, offset >= 0, limit 1–100 (padrão 20).
+Exemplo: `GET .../debts/?status=OPEN&due_date_from=2026-01-01&due_date_to=2026-12-31&limit=20`.
+Customer é filtrado por Contract. Filtros desconhecidos, UUIDs inválidos e intervalos
+invertidos retornam 400; referências ausentes/externas em filtros retornam página
+vazia indistinguível. Referência técnica segue Portfolio e é única por tenant/credor.
+
+Sessão e Membership ativa são obrigatórias; staff/superuser não têm bypass. POST
+exige cookie de sessão e `X-CSRFToken`. Campos desconhecidos, IDs gerados, status,
+versão e timestamps no body são rejeitados. Respostas e erros recebem
+`Cache-Control: no-store, private` e `X-Correlation-ID`. Erros sanitizados: 400
+payload/filtros, 403 acesso/CSRF, 404 recurso inexistente/externo, 409 duplicidade ou
+incompatibilidade/inatividade de recursos autorizados, 503 auditoria ou integridade
+inesperada. Não há PATCH, DELETE ou endpoint de histórico financeiro nesta entrega.
+
+Debt + snapshot inicial + debt.create confirmam na mesma transação; qualquer falha
+reverte tudo. Snapshot contém saldo/moeda/status/versão/ator/momento do cadastro;
+auditoria genérica não contém valores nem referências. Contracts têm contract.create
+obrigatório. FKs compostas PostgreSQL protegem vínculos mesmo por SQL direto; SQLite
+não comprova integridade composta, concorrência ou precisão financeira equivalente.
+Atualização de saldo/status/histórico será NEG-26; importação será NEG-24.
+
 ## Carteiras de cobrança — NEG-22
 
 O módulo debts agora permite cadastrar Portfolio vinculada obrigatoriamente a um

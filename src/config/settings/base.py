@@ -68,6 +68,10 @@ REST_FRAMEWORK = {
 }
 SPECTACULAR_SETTINGS = {
     "TITLE": "Negocia AI API",
+    "ENUM_NAME_OVERRIDES": {
+        "DebtStatusEnum": "modules.debts.domain.debt.DebtStatus",
+        "StatusEnum": ["ACTIVE", "INACTIVE"],
+    },
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],

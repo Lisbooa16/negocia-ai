@@ -5,12 +5,18 @@ from rest_framework.views import exception_handler as drf_exception_handler
 
 from modules.audit.domain.exceptions import AuditUnavailableError, AuditValidationError
 from modules.debts.domain.exceptions import (
+    ContractNotFoundError,
     CustomerKeyUnavailableError,
     CustomerNotFoundError,
+    DebtNotFoundError,
+    DuplicateContractError,
     DuplicateCustomerError,
+    DuplicateDebtError,
     DuplicatePortfolioError,
+    FinancialRelationshipError,
     InactivePortfolioCreditorError,
     InvalidCustomerError,
+    InvalidFinancialError,
     InvalidPortfolioError,
     PortfolioNotFoundError,
 )
@@ -81,6 +87,12 @@ def exception_handler(exc, context):
         security_event("access.denied", actor_id=context["request"].user.pk, result=exc.reason)
         return Response({"code": "permission_denied", "detail": "Permission denied."}, status=403)
     mapping = (
+        (ContractNotFoundError, 404, "not_found", "Contract not found."),
+        (DebtNotFoundError, 404, "not_found", "Debt not found."),
+        (DuplicateContractError, 409, "conflict", "Contract already exists for creditor."),
+        (DuplicateDebtError, 409, "conflict", "Debt already exists for creditor."),
+        (InvalidFinancialError, 400, "invalid_payload", "Invalid financial attributes."),
+        (FinancialRelationshipError, 409, "conflict", "Resources incompatible or inactive."),
         (PortfolioNotFoundError, 404, "not_found", "Portfolio not found."),
         (DuplicatePortfolioError, 409, "conflict", "Portfolio already exists for creditor."),
         (InactivePortfolioCreditorError, 409, "conflict", "Creditor is inactive."),
@@ -126,6 +138,8 @@ def exception_handler(exc, context):
                     MembershipNotFoundError,
                     CustomerNotFoundError,
                     PortfolioNotFoundError,
+                    ContractNotFoundError,
+                    DebtNotFoundError,
                 ),
             ):
                 security_event(
@@ -143,6 +157,10 @@ def exception_handler(exc, context):
                 (
                     DuplicateReferenceError,
                     DuplicatePortfolioError,
+                    DuplicateContractError,
+                    DuplicateDebtError,
+                    InvalidFinancialError,
+                    FinancialRelationshipError,
                     InvalidPortfolioError,
                     InactivePortfolioCreditorError,
                     InvalidAttributesError,
@@ -157,7 +175,13 @@ def exception_handler(exc, context):
                     result="duplicate"
                     if isinstance(
                         exc,
-                        (DuplicateReferenceError, DuplicateCustomerError, DuplicatePortfolioError),
+                        (
+                            DuplicateReferenceError,
+                            DuplicateCustomerError,
+                            DuplicatePortfolioError,
+                            DuplicateContractError,
+                            DuplicateDebtError,
+                        ),
                     )
                     else (
                         "rejected"

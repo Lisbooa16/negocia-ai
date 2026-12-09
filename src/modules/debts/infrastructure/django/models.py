@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import ClassVar
 
 from django.db import models
@@ -21,6 +22,7 @@ class Customer(models.Model):
             models.UniqueConstraint(
                 fields=["tenant", "cpf_fingerprint"], name="customer_tenant_cpf_unique"
             ),
+            models.UniqueConstraint(fields=["tenant", "id"], name="customer_tenant_id_unique"),
             models.CheckConstraint(
                 condition=Q(cpf_fingerprint__regex=r"^[0-9a-f]{64}$"),
                 name="customer_valid_fingerprint",
@@ -94,5 +96,174 @@ class Portfolio(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(updated_at__gte=F("created_at")), name="portfolio_timestamp_order"
+            ),
+        ]
+
+
+class Contract(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    tenant = models.ForeignKey(
+        "tenancy.Tenant", on_delete=models.PROTECT, db_index=False, editable=False
+    )
+    creditor = models.ForeignKey("tenancy.Creditor", on_delete=models.PROTECT, editable=False)
+    customer = models.ForeignKey("debts.Customer", on_delete=models.PROTECT, editable=False)
+    external_reference = models.CharField(max_length=100, editable=False)
+    created_at = models.DateTimeField(editable=False)
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        indexes: ClassVar = [
+            models.Index(fields=["tenant", "created_at", "id"], name="contract_tenant_page_idx"),
+            models.Index(fields=["tenant", "customer"], name="contract_customer_idx"),
+        ]
+        constraints: ClassVar = [
+            models.UniqueConstraint(
+                fields=["tenant", "creditor", "external_reference"],
+                name="contract_reference_unique",
+            ),
+            models.UniqueConstraint(
+                fields=["tenant", "creditor", "id"], name="contract_tenant_creditor_id_uniq"
+            ),
+            models.CheckConstraint(
+                condition=Q(external_reference__regex=r"^[a-z0-9][a-z0-9._-]{0,99}$")
+                & ~Q(external_reference__regex=r"[^a-z0-9._-]"),
+                name="contract_valid_reference",
+            ),
+            models.CheckConstraint(
+                condition=Q(updated_at__gte=F("created_at")), name="contract_timestamp_order"
+            ),
+        ]
+
+
+class Debt(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    tenant = models.ForeignKey(
+        "tenancy.Tenant", on_delete=models.PROTECT, db_index=False, editable=False
+    )
+    creditor = models.ForeignKey("tenancy.Creditor", on_delete=models.PROTECT, editable=False)
+    contract = models.ForeignKey("debts.Contract", on_delete=models.PROTECT, editable=False)
+    portfolio = models.ForeignKey("debts.Portfolio", on_delete=models.PROTECT, editable=False)
+    original_amount = models.DecimalField(max_digits=18, decimal_places=2, editable=False)
+    outstanding_amount = models.DecimalField(max_digits=18, decimal_places=2)
+    currency = models.CharField(max_length=3, choices=[("BRL", "BRL")], editable=False)
+    due_date = models.DateField()
+    status = models.CharField(
+        max_length=9, choices=[(s, s) for s in ["OPEN", "SETTLED", "CANCELLED"]]
+    )
+    balance_version = models.PositiveBigIntegerField()
+    external_reference = models.CharField(max_length=100, editable=False)
+    created_at = models.DateTimeField(editable=False)
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        indexes: ClassVar = [
+            models.Index(fields=["tenant", "created_at", "id"], name="debt_tenant_page_idx"),
+            models.Index(fields=["tenant", "contract"], name="debt_contract_idx"),
+            models.Index(
+                fields=["tenant", "portfolio", "status"], name="debt_portfolio_status_idx"
+            ),
+            models.Index(fields=["tenant", "status", "due_date"], name="debt_status_due_idx"),
+        ]
+        constraints: ClassVar = [
+            models.UniqueConstraint(
+                fields=["tenant", "creditor", "external_reference"], name="debt_reference_unique"
+            ),
+            models.UniqueConstraint(fields=["tenant", "id"], name="debt_tenant_id_unique"),
+            models.CheckConstraint(
+                condition=Q(
+                    original_amount__gt=0, original_amount__lte=Decimal("9999999999999999.99")
+                ),
+                name="debt_original_finite",
+            ),
+            models.CheckConstraint(
+                condition=Q(balance_version__gt=0), name="debt_positive_version"
+            ),
+            models.CheckConstraint(
+                condition=Q(external_reference__regex=r"^[a-z0-9][a-z0-9._-]{0,99}$")
+                & ~Q(external_reference__regex=r"[^a-z0-9._-]"),
+                name="debt_valid_reference",
+            ),
+            models.CheckConstraint(
+                condition=Q(updated_at__gte=F("created_at")), name="debt_timestamp_order"
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    outstanding_amount__gte=0,
+                    outstanding_amount__lte=Decimal("9999999999999999.99"),
+                ),
+                name="debt_balance_finite",
+            ),
+            models.CheckConstraint(condition=Q(currency="BRL"), name="debt_currency_valid"),
+            models.CheckConstraint(
+                condition=Q(status__in=["OPEN", "SETTLED", "CANCELLED"]), name="debt_status_valid"
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status="OPEN", outstanding_amount__gt=0)
+                    | Q(status="SETTLED", outstanding_amount=0)
+                    | ~Q(status__in=["OPEN", "SETTLED"])
+                ),
+                name="debt_status_balance",
+            ),
+        ]
+
+
+class DebtBalanceVersion(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    tenant = models.ForeignKey(
+        "tenancy.Tenant", on_delete=models.PROTECT, db_index=False, editable=False
+    )
+    debt = models.ForeignKey("debts.Debt", on_delete=models.PROTECT, editable=False)
+    version = models.PositiveBigIntegerField()
+    outstanding_amount = models.DecimalField(max_digits=18, decimal_places=2)
+    currency = models.CharField(max_length=3, choices=[("BRL", "BRL")])
+    status = models.CharField(
+        max_length=9, choices=[(s, s) for s in ["OPEN", "SETTLED", "CANCELLED"]]
+    )
+    occurred_at = models.DateTimeField()
+    source = models.CharField(
+        max_length=24, choices=[("INITIAL_REGISTRATION", "INITIAL_REGISTRATION")]
+    )
+    actor_id = models.PositiveBigIntegerField(null=True)
+    external_update_reference = models.CharField(max_length=100, null=True)
+
+    class Meta:
+        constraints: ClassVar = [
+            models.UniqueConstraint(fields=["debt", "version"], name="balance_debt_version_unique"),
+            models.CheckConstraint(condition=Q(version__gt=0), name="balance_positive_version"),
+            models.CheckConstraint(
+                condition=Q(actor_id__isnull=True) | Q(actor_id__gt=0),
+                name="balance_positive_actor",
+            ),
+            models.CheckConstraint(
+                condition=Q(source="INITIAL_REGISTRATION"), name="balance_source_valid"
+            ),
+            models.CheckConstraint(
+                condition=Q(external_update_reference__isnull=True)
+                | (
+                    Q(external_update_reference__regex=r"^[a-z0-9][a-z0-9._-]{0,99}$")
+                    & ~Q(external_update_reference__regex=r"[^a-z0-9._-]")
+                ),
+                name="balance_reference_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    outstanding_amount__gte=0,
+                    outstanding_amount__lte=Decimal("9999999999999999.99"),
+                ),
+                name="balance_balance_finite",
+            ),
+            models.CheckConstraint(condition=Q(currency="BRL"), name="balance_currency_valid"),
+            models.CheckConstraint(
+                condition=Q(status__in=["OPEN", "SETTLED", "CANCELLED"]),
+                name="balance_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status="OPEN", outstanding_amount__gt=0)
+                    | Q(status="SETTLED", outstanding_amount=0)
+                    | ~Q(status__in=["OPEN", "SETTLED"])
+                ),
+                name="balance_status_balance",
             ),
         ]

@@ -8,6 +8,8 @@ class AuditOutcome(StrEnum):
 
 
 class AuditAction(StrEnum):
+    CONTRACT_CREATE = "contract.create"
+    DEBT_CREATE = "debt.create"
     PORTFOLIO_CREATE = "portfolio.create"
     PORTFOLIO_UPDATE = "portfolio.update"
     CUSTOMER_CREATE = "customer.create"
@@ -48,6 +50,8 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    CONTRACT = "CONTRACT"
+    DEBT = "DEBT"
     PORTFOLIO = "PORTFOLIO"
     CUSTOMER = "CUSTOMER"
     TENANT = "TENANT"
