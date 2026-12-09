@@ -101,8 +101,8 @@ pytest-django e Redis /15. Usou-se 127.0.0.1 para evitar resolução lenta de lo
 | `uv run python manage.py makemigrations --check --dry-run` | Nenhuma alteração pendente |
 | `uv run python manage.py spectacular --validate --fail-on-warn` | Aprovado, sem warnings |
 | `uv run pytest tests/unit` | 266 aprovados |
-| `uv run pytest tests/integration` | 351 aprovados antes dos 2 casos finais de quotas; execução completa final abaixo |
-| `uv run pytest --cov=src --cov-branch` | 619 aprovados, cobertura global 96%; execução final após o último teste em andamento |
+| `uv run pytest tests/integration` | 351 aprovados na execução isolada; 354 testes de integração aprovados na suíte completa final |
+| `uv run pytest --cov=src --cov-branch` | 620 aprovados (266 unitários + 354 integração), cobertura global 96% |
 | `uv run ruff check .` | Aprovado |
 | `uv run ruff format --check .` | Aprovado |
 | `uv run mypy src` | Aprovado, 148 arquivos |
@@ -111,7 +111,16 @@ pytest-django e Redis /15. Usou-se 127.0.0.1 para evitar resolução lenta de lo
 | `docker compose exec api python manage.py migrate` duas vezes | Aprovado; segunda execução sem alterações |
 | `docker compose exec api python manage.py check` | Aprovado |
 
-CI remoto e cobertura final serão registrados após as respectivas execuções.
+Foram adicionados **119 testes** em relação aos 501 do baseline: 38 unitários e
+81 de integração. A execução completa final levou 136,85 segundos, sem falhas ou skips.
+Cobertura combinada: **96%**; linhas: 2077/2148 (96,69%); branches: 329/354 (92,94%).
+O relatório XML está em `coverage.xml` (artefato local, ignorado pelo Git).
+
+[PR #11](https://github.com/Lisbooa16/negocia-ai/pull/11), em rascunho, sem merge.
+[CI da implementação](https://github.com/Lisbooa16/negocia-ai/actions/runs/48195971310)
+no commit `47be94843a3b554910da029341b724472c93b14e`: **Fast quality checks**,
+**Backend Validation** e **Docker Smoke Test** aprovados. A atualização posterior
+altera somente este relatório; os checks do PR mostram também sua execução final.
 As falhas intermediárias de testes foram corrigidas sem remover testes anteriores ou
 enfraquecer Ruff/Mypy/pre-commit. O teste anterior de migration foi adaptado apenas
 para restaurar todas as migrations leaf no teardown, incluindo as novas tabelas.
