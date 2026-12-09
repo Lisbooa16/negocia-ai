@@ -8,7 +8,11 @@ from modules.debts.domain.exceptions import (
     CustomerKeyUnavailableError,
     CustomerNotFoundError,
     DuplicateCustomerError,
+    DuplicatePortfolioError,
+    InactivePortfolioCreditorError,
     InvalidCustomerError,
+    InvalidPortfolioError,
+    PortfolioNotFoundError,
 )
 from modules.identity.domain.exceptions import (
     AccessDeniedError,
@@ -77,6 +81,10 @@ def exception_handler(exc, context):
         security_event("access.denied", actor_id=context["request"].user.pk, result=exc.reason)
         return Response({"code": "permission_denied", "detail": "Permission denied."}, status=403)
     mapping = (
+        (PortfolioNotFoundError, 404, "not_found", "Portfolio not found."),
+        (DuplicatePortfolioError, 409, "conflict", "Portfolio already exists for creditor."),
+        (InactivePortfolioCreditorError, 409, "conflict", "Creditor is inactive."),
+        (InvalidPortfolioError, 400, "invalid_payload", "Invalid portfolio attributes."),
         (
             CustomerKeyUnavailableError,
             503,
@@ -112,7 +120,13 @@ def exception_handler(exc, context):
     for kind, status, code, detail in mapping:
         if isinstance(exc, kind):
             if isinstance(
-                exc, (CreditorNotFoundError, MembershipNotFoundError, CustomerNotFoundError)
+                exc,
+                (
+                    CreditorNotFoundError,
+                    MembershipNotFoundError,
+                    CustomerNotFoundError,
+                    PortfolioNotFoundError,
+                ),
             ):
                 security_event(
                     "access.denied",
@@ -128,18 +142,28 @@ def exception_handler(exc, context):
                 exc,
                 (
                     DuplicateReferenceError,
+                    DuplicatePortfolioError,
+                    InvalidPortfolioError,
+                    InactivePortfolioCreditorError,
                     InvalidAttributesError,
                     DuplicateCustomerError,
                     InvalidCustomerError,
                 ),
             ):
-                action = context["request"].audit_action
+                action = getattr(context["request"], "audit_action", "access.denied")
                 security_event(
                     action,
                     actor_id=context["request"].user.pk,
                     result="duplicate"
-                    if isinstance(exc, (DuplicateReferenceError, DuplicateCustomerError))
-                    else "rejected",
+                    if isinstance(
+                        exc,
+                        (DuplicateReferenceError, DuplicateCustomerError, DuplicatePortfolioError),
+                    )
+                    else (
+                        "rejected"
+                        if hasattr(context["request"], "audit_action")
+                        else "invalid_context"
+                    ),
                     tenant_id=authorized_audit_tenant(context["request"]),
                 )
             if isinstance(exc, (InvalidInvitationError, InvalidMembershipError, LastManagerError)):

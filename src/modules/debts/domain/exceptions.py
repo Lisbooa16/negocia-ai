@@ -12,3 +12,19 @@ class DuplicateCustomerError(Exception):
 
 class CustomerKeyUnavailableError(Exception):
     pass
+
+
+class InvalidPortfolioError(ValueError):
+    pass
+
+
+class PortfolioNotFoundError(Exception):
+    pass
+
+
+class DuplicatePortfolioError(Exception):
+    pass
+
+
+class InactivePortfolioCreditorError(Exception):
+    pass

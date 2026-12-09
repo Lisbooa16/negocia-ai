@@ -1,5 +1,62 @@
 # Negocia AI
 
+## Carteiras de cobrança — NEG-22
+
+O módulo debts agora permite cadastrar Portfolio vinculada obrigatoriamente a um
+Creditor do mesmo Tenant. Consulte a [ADR-011](docs/adr/ADR-011-collection-portfolios-and-composite-tenant-integrity.md)
+e o [relatório da entrega](docs/NEG-22-entrega.md).
+
+| Endpoint | Contrato |
+| --- | --- |
+| GET `/api/v1/tenants/{tenant_id}/portfolios/` | Filtros creditor_id/status; offset >= 0; limit 1–100, padrão 20; ordem created_at/id |
+| POST `/api/v1/tenants/{tenant_id}/portfolios/` | `{"creditor_id":"<UUID>","external_reference":"portfolio-001","name":"Carteira de crédito pessoal"}`; 201, ACTIVE |
+| GET `/api/v1/tenants/{tenant_id}/portfolios/{portfolio_id}/` | id, creditor_id, external_reference, name, status, created_at, updated_at; 200 |
+| PATCH `/api/v1/tenants/{tenant_id}/portfolios/{portfolio_id}/` | `{"name":"Nova carteira","status":"INACTIVE"}`; ao menos um campo; 200 |
+
+| Permissões | Manager | Operator |
+| --- | --- | --- |
+| portfolio:list / portfolio:read | Sim | Sim |
+| portfolio:create / portfolio:update | Sim | Não |
+
+User, Tenant e Membership precisam estar ativos; não há bypass staff/superuser.
+Mutações exigem sessão e `X-CSRFToken` conforme autenticação abaixo. Respostas têm
+`Cache-Control: no-store, private` e `X-Correlation-ID`. Campos desconhecidos,
+identificadores e timestamps enviados para edição são rejeitados. Referência técnica
+é imutável, ASCII, sem espaços internos, em minúsculas, com até 100 caracteres;
+normalização remove espaços externos. Não use dados pessoais/financeiros na referência.
+Nome preserva acentos, remove espaços externos e rejeita controles, com até 255 caracteres.
+
+PostgreSQL garante UNIQUE `(tenant_id, creditor_id, external_reference)`; a mesma
+referência pode existir em credores distintos. A FK composta física
+`Portfolio(tenant_id, creditor_id) → Creditor(tenant_id, id)` impede vínculos cruzados
+inclusive por SQL/ORM direto. FKs convencionais usam PROTECT, sem cascata. UNIQUE
+`(tenant_id, creditor_id, id)` prepara o NEG-23. Migrations novas e reversíveis
+preservam o baseline. SQLite não recebe a FK composta e não comprova essa proteção.
+
+Criar/reativar exige credor ativo. Credor inativo permite leitura administrativa,
+alteração de nome e inativação; seu histórico permanece. Inativar/reativar credor
+não modifica carteiras em massa. Futuras dívidas/importações devem validar toda a
+cadeia ativa. No-op preserva updated_at e não duplica auditoria. Mutação e evento
+portfolio.create/update confirmam atomicamente sob a ordem de locks
+Tenant → User → Membership → Creditor → Portfolio.
+
+Erros sanitizados: 400 payload/filtros, 403 autorização/CSRF, 404 recurso ausente ou
+externo indistinguível, 409 duplicidade/credor inativo, 503 auditoria/integridade
+inesperada. Credor ausente/externo usado como filtro retorna página vazia.
+Não há DELETE, transferência de credor/tenant, alteração da referência ou operações em massa.
+
+```powershell
+uv run pytest tests/unit/debts/test_portfolio.py
+uv run pytest tests/integration/debts -k portfolio
+uv run pytest --cov=src --cov-branch --cov-report=term-missing
+uv run python manage.py spectacular --validate --fail-on-warn
+```
+
+Integração física e concorrência exigem PostgreSQL 17 e Redis 7.4 exclusivos de teste
+via TEST_DATABASE_URL/TEST_REDIS_URL. Os testes de migration reversa usam banco
+descartável sem Portfolio; não execute rollback destrutivo em produção com carteiras.
+A configuração e a âncora criptográfica de CPF existentes permanecem preservadas.
+
 ## Consumidores — NEG-21
 
 O módulo `debts` implementa Customer como identidade de negócio independente de
