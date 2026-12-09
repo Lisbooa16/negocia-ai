@@ -23,6 +23,7 @@ def record(
     resource_id: UUID | None = None,
     result: str = "success",
     metadata: AuditMetadata | None = None,
+    mandatory: bool = False,
 ) -> None:
     action = {
         "create_tenant": "tenant.create",
@@ -40,6 +41,8 @@ def record(
         "anonymous": AuditReason.NOT_AUTHENTICATED,
         "duplicate": AuditReason.DUPLICATE_RESOURCE,
         "persistence_failure": AuditReason.PERSISTENCE_FAILURE,
+        "delivery_unavailable": AuditReason.DELIVERY_UNAVAILABLE,
+        "rate_limiter_unavailable": AuditReason.RATE_LIMITER_UNAVAILABLE,
     }
     outcome = AuditOutcome.SUCCESS if result == "success" else AuditOutcome.DENIED
     reason = (
@@ -52,9 +55,14 @@ def record(
             else AuditReason.BUSINESS_RULE_VIOLATION,
         )
     )
-    if result in ("unavailable", "persistence_failure"):
+    if result in (
+        "unavailable",
+        "persistence_failure",
+        "delivery_unavailable",
+        "rate_limiter_unavailable",
+    ):
         outcome = AuditOutcome.FAILURE
-    if outcome != AuditOutcome.SUCCESS:
+    if outcome != AuditOutcome.SUCCESS and not mandatory:
         resource_id = None
     prefix = action.split(".")[0].upper()
     target = (
@@ -75,7 +83,9 @@ def record(
         reason_code=reason,
         metadata=metadata or AuditMetadata(),
     )
-    if outcome == AuditOutcome.SUCCESS and action != "auth.logout":
+    # Mandatory business events must propagate failure to the owning transaction,
+    # regardless of their outcome. Denials outside it remain best effort.
+    if mandatory or (outcome == AuditOutcome.SUCCESS and action != "auth.logout"):
         DjangoAuditWriter().append(event)
         return
     try:

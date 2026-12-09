@@ -11,8 +11,8 @@ def correlation_id() -> UUID:
 
 
 @contextmanager
-def correlation_scope() -> Iterator[UUID]:
-    value = uuid4()
+def correlation_scope(value: UUID | None = None) -> Iterator[UUID]:
+    value = value or uuid4()
     token = _current.set(value)
     try:
         yield value

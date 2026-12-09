@@ -1,3 +1,4 @@
+from django.db import IntegrityError
 from django.http import JsonResponse
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
@@ -28,10 +29,10 @@ from modules.tenancy.domain.exceptions import (
 )
 
 
-def authorized_audit_tenant(request):
+def authorized_audit_tenant(request, attribute="authorized_tenant_context"):
     # Set by the HTTP adapter only after authorized_operation yields its validated
     # context (including locked revalidation for writes). Never reconstruct from URL.
-    selected = getattr(request, "authorized_tenant_context", None)
+    selected = getattr(request, attribute, None)
     if (
         isinstance(selected, TenantContext)
         and request.user.is_authenticated
@@ -42,7 +43,20 @@ def authorized_audit_tenant(request):
 
 
 def exception_handler(exc, context):
-    if isinstance(exc, AuditUnavailableError) and context["request"].method in ("POST", "PATCH"):
+    if isinstance(exc, (InvitationLimitedError, InvitationUnavailableError)):
+        request = context["request"]
+        security_event(
+            request.audit_action,
+            actor_id=request.user.pk if request.user.is_authenticated else None,
+            result="limited"
+            if isinstance(exc, InvitationLimitedError)
+            else "rate_limiter_unavailable",
+            tenant_id=authorized_audit_tenant(request, "invitation_attempt_context"),
+        )
+    if isinstance(exc, (AuditUnavailableError, IntegrityError)) and context["request"].method in (
+        "POST",
+        "PATCH",
+    ):
         request = context["request"]
         action = getattr(request, "audit_action", "access.denied")
         security_event(
@@ -67,6 +81,7 @@ def exception_handler(exc, context):
         (LastManagerError, 409, "last_manager", "The last active manager is protected."),
         (MembershipNotFoundError, 404, "not_found", "Membership not found."),
         (AuditUnavailableError, 503, "audit_unavailable", "Audit temporarily unavailable."),
+        (IntegrityError, 503, "persistence_unavailable", "Persistence temporarily unavailable."),
         (AuditValidationError, 400, "invalid_payload", "Invalid audit query."),
         (InvalidCredentialsError, 403, "invalid_credentials", "Invalid credentials."),
         (LoginUnavailableError, 503, "login_unavailable", "Login temporarily unavailable."),

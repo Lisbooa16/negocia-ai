@@ -88,7 +88,7 @@ As provas de locks usam PostgreSQL 17 real, conexões independentes, barreiras e
 observada em pg_stat_activity. Redis 7.4 é exclusivo de teste. Captura de callbacks não
 é usada como única prova de entrega após commit: existem testes com transações reais.
 
-## Validações reais
+## Validações reais da entrega inicial
 
 Ambiente local: Windows, Python 3.11.1, serviços Docker dedicados
 `neg19-test-postgres` (55419) e `neg19-test-redis` (56419), banco de teste criado pelo
@@ -194,3 +194,38 @@ O ADR documenta essas decisões e o README contém configuração, procedimentos
 - `tests/integration/identity/test_onboarding_migrations.py`
 - `tests/integration/identity/test_onboarding_transactions.py`
 - `tests/unit/identity/test_management.py`
+
+
+## Correções do code review do PR #11
+
+- P2 — Falha SMTP agora gera `invitation.delivery_failed` com `FAILURE` e
+  `DELIVERY_UNAVAILABLE`. Esse evento é obrigatório na mesma transação da revogação;
+  falha em qualquer uma das duas gravações reverte toda a compensação. Eventos ligados
+  ao callback preservam a correlação original mesmo após o encerramento do contexto HTTP.
+- P2 — Emissão e aceite limitados geram `DENIED/RATE_LIMITED`; Redis indisponível gera
+  `FAILURE/RATE_LIMITER_UNAVAILABLE`. A emissão preserva o contexto pré-autorizado da
+  tentativa separadamente do contexto de mutação sob locks. Aceites sem credencial
+  validada ficam globais, preservando o ator autenticado quando conhecido. Falha da
+  auditoria continua sem liberar as operações bloqueadas; segredos não entram no evento.
+- P3 — Somente violações únicas esperadas de email, username e Membership são tratadas
+  como convite inválido, usando o diagnóstico do driver conforme NEG-16. Outros
+  IntegrityErrors propagam no adapter e recebem 503 sanitizado na fronteira HTTP, com
+  evento de falha de persistência. Não se retornam mensagens SQL nem falsas negações.
+
+A migration audit 0004 evolui os motivos e combinações permitidas; nenhuma migration
+histórica ou evento histórico foi reescrito. Novos testes cobrem catálogos no domínio e
+no banco, falhas obrigatórias da compensação, 429/503 reais, indisponibilidade da própria
+trilha, contexto/ator, correlação e conflitos de integridade esperados/inesperados.
+
+Validação local da revisão: **647 testes aprovados com cobertura global de 96%**,
+mais o último teste de contexto autenticado aprovado isoladamente após ser acrescentado.
+A suíte final contém **648 testes** (275 unitários e 373 de integração), com **28 novos
+casos de regressão** nesta revisão. Ruff, formato, pre-commit, Mypy (149 arquivos), check,
+OpenAPI e ausência de migrations pendentes aprovados. A migration 0004 foi aplicada no
+PostgreSQL do Compose e executada novamente sem alterações; check do container aprovado.
+Os checks remotos da revisão estão disponíveis no [PR #11](https://github.com/Lisbooa16/negocia-ai/pull/11).
+
+Arquivos adicionais da revisão:
+- `src/modules/audit/infrastructure/django/migrations/0004_remove_auditevent_audit_valid_result_and_more.py`
+- `tests/unit/audit/test_invitation_results.py`
+- `tests/integration/identity/test_review_audit.py`

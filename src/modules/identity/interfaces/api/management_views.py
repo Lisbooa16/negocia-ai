@@ -142,6 +142,9 @@ class InvitationCreateView(APIView):
         ) as preliminary:
             payload = InvitationRequest(data=request.data)
             payload.is_valid(raise_exception=True)
+            # This scope proves authorization of the quota attempt only. Mutations
+            # still receive their separate, locked authorized_tenant_context below.
+            request.invitation_attempt_context = preliminary
             RedisInvitationRateLimiter().issue(request.user.pk, str(preliminary.tenant_id))
         # Redis/network work precedes business locks; authorization is checked again.
         with authorized_operation(

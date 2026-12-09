@@ -133,6 +133,19 @@ recorded. Correlation IDs follow the existing middleware.
 
 ## Evidence and limits
 
+Review correction: delivery_failed uses FAILURE/DELIVERY_UNAVAILABLE and remains a
+mandatory event inside the compensation transaction. Failure to append it or the revoke
+event rolls back the entire compensation. The after-commit callback explicitly restores
+the original server correlation ID, even when executed outside the HTTP scope.
+Quota rejections use DENIED/RATE_LIMITED; unavailable Redis uses
+FAILURE/RATE_LIMITER_UNAVAILABLE. Issuance preserves its preauthorized attempt scope
+separately from locked mutation authorization; acceptance remains global until its
+credential has been validated. Audit persistence failure never permits a blocked attempt.
+Historical events are preserved; migration 0004 only expands the catalog/constraint.
+Expected email/username/Membership unique violations yield a generic invalid invitation;
+other IntegrityErrors propagate from the adapter and become a sanitized persistence 503
+at HTTP, with a technical failure event rather than an invalid-invitation denial.
+
 Tests use real dedicated PostgreSQL 17 and Redis 7.4, independent connections and
 barriers/observed row-lock waits. They cover crossed Managers, stale authorization,
 replay, competing reissue/revoke/suspension/deactivation, global identity races,

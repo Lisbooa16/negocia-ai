@@ -11,6 +11,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from modules.audit.domain.exceptions import AuditUnavailableError
+from modules.audit.infrastructure.correlation import correlation_id, correlation_scope
 from modules.identity.domain.enums import MembershipRole
 from modules.identity.domain.invitations import (
     InvalidInvitationError,
@@ -21,6 +22,7 @@ from modules.identity.domain.invitations import Invitation as InvitationEntity
 from modules.identity.infrastructure.django.models import Invitation, Membership, User
 from modules.identity.infrastructure.security.audit import security_event
 from modules.tenancy.infrastructure.django.models import Tenant
+from modules.tenancy.infrastructure.repositories.integrity import is_unique_violation
 
 logger = logging.getLogger("negocia.identity")
 
@@ -57,8 +59,13 @@ def revoke(row, *, actor_id=None):
     )
 
 
-def deliver(invitation_id, tenant_id, email, token):
+def deliver(invitation_id, tenant_id, email, token, *, operation_id=None):
     """Called only after commit. Never log transport exceptions or email contents."""
+    with correlation_scope(operation_id):
+        _deliver(invitation_id, tenant_id, email, token)
+
+
+def _deliver(invitation_id, tenant_id, email, token):
     try:
         delivered = send_mail(
             "Convite Negocia AI",
@@ -79,7 +86,11 @@ def deliver(invitation_id, tenant_id, email, token):
                 )
                 if row.status == "PENDING":
                     security_event(
-                        "invitation.delivery_failed", tenant_id=tenant_id, resource_id=row.id
+                        "invitation.delivery_failed",
+                        tenant_id=tenant_id,
+                        resource_id=row.id,
+                        result="delivery_unavailable",
+                        mandatory=True,
                     )
                     revoke(row)
         except Exception:
@@ -112,7 +123,10 @@ class DjangoInvitations:
             tenant_id=context.tenant_id,
             resource_id=row.id,
         )
-        transaction.on_commit(lambda: deliver(row.id, row.tenant_id, email, token))
+        operation_id = correlation_id()
+        transaction.on_commit(
+            lambda: deliver(row.id, row.tenant_id, email, token, operation_id=operation_id)
+        )
 
     def accept(self, token, actor_id=None, username=None, password=None):
         digest = token_digest(token)
@@ -182,7 +196,19 @@ class DjangoInvitations:
                     tenant_id=selector,
                     resource_id=membership.id,
                 )
-        except (IntegrityError, ValidationError) as exc:
+        except IntegrityError as exc:
+            expected = (
+                ("identity_email_unique", "identity_user.email"),
+                ("identity_user_username_key", "identity_user.username"),
+                (
+                    "identity_membership_tenant_user",
+                    "identity_membership.tenant_id, identity_membership.user_id",
+                ),
+            )
+            if not any(is_unique_violation(exc, name, columns) for name, columns in expected):
+                raise
+            raise InvalidInvitationError() from exc
+        except ValidationError as exc:
             raise InvalidInvitationError() from exc
         except AuditUnavailableError:
             raise

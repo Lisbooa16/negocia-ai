@@ -20,6 +20,7 @@ def security_event(
     result: str = "success",
     metadata: AuditMetadata | None = None,
     actor_ref: str | None = None,
+    mandatory: bool = False,
 ) -> None:
     record(
         action,
@@ -29,6 +30,7 @@ def security_event(
         resource_id=resource_id,
         result=result,
         metadata=metadata,
+        mandatory=mandatory,
     )
     payload = json.dumps(
         {
