@@ -35,3 +35,9 @@ if EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend" or EMAIL_TIMEO
     raise ImproperlyConfigured("Production invitations require SMTP and a finite positive timeout.")
 if not INVITATION_ACCEPT_URL.startswith("https://"):
     raise ImproperlyConfigured("INVITATION_ACCEPT_URL must use HTTPS.")
+
+from .customers import validate_customer_key  # noqa: E402
+
+CUSTOMER_CPF_HMAC_KEY = env("CUSTOMER_CPF_HMAC_KEY", default="")
+CUSTOMER_CPF_HMAC_KEY_VERSION = env("CUSTOMER_CPF_HMAC_KEY_VERSION", default="")
+validate_customer_key(CUSTOMER_CPF_HMAC_KEY, CUSTOMER_CPF_HMAC_KEY_VERSION)

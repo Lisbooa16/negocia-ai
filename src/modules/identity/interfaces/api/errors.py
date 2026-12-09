@@ -4,6 +4,12 @@ from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
 
 from modules.audit.domain.exceptions import AuditUnavailableError, AuditValidationError
+from modules.debts.domain.exceptions import (
+    CustomerKeyUnavailableError,
+    CustomerNotFoundError,
+    DuplicateCustomerError,
+    InvalidCustomerError,
+)
 from modules.identity.domain.exceptions import (
     AccessDeniedError,
     InvalidCredentialsError,
@@ -53,7 +59,9 @@ def exception_handler(exc, context):
             else "rate_limiter_unavailable",
             tenant_id=authorized_audit_tenant(request, "invitation_attempt_context"),
         )
-    if isinstance(exc, (AuditUnavailableError, IntegrityError)) and context["request"].method in (
+    if isinstance(
+        exc, (AuditUnavailableError, IntegrityError, CustomerKeyUnavailableError)
+    ) and context["request"].method in (
         "POST",
         "PATCH",
     ):
@@ -69,6 +77,15 @@ def exception_handler(exc, context):
         security_event("access.denied", actor_id=context["request"].user.pk, result=exc.reason)
         return Response({"code": "permission_denied", "detail": "Permission denied."}, status=403)
     mapping = (
+        (
+            CustomerKeyUnavailableError,
+            503,
+            "customer_identity_unavailable",
+            "Customer identity temporarily unavailable.",
+        ),
+        (CustomerNotFoundError, 404, "not_found", "Customer not found."),
+        (DuplicateCustomerError, 409, "conflict", "Customer already exists in tenant."),
+        (InvalidCustomerError, 400, "invalid_payload", "Invalid customer attributes."),
         (InvitationLimitedError, 429, "invitation_limited", "Too many invitation attempts."),
         (
             InvitationUnavailableError,
@@ -94,7 +111,9 @@ def exception_handler(exc, context):
     )
     for kind, status, code, detail in mapping:
         if isinstance(exc, kind):
-            if isinstance(exc, (CreditorNotFoundError, MembershipNotFoundError)):
+            if isinstance(
+                exc, (CreditorNotFoundError, MembershipNotFoundError, CustomerNotFoundError)
+            ):
                 security_event(
                     "access.denied",
                     actor_id=context["request"].user.pk,
@@ -105,12 +124,22 @@ def exception_handler(exc, context):
                 security_event(
                     "access.denied", actor_id=context["request"].user.pk, result="membership"
                 )
-            if isinstance(exc, (DuplicateReferenceError, InvalidAttributesError)):
+            if isinstance(
+                exc,
+                (
+                    DuplicateReferenceError,
+                    InvalidAttributesError,
+                    DuplicateCustomerError,
+                    InvalidCustomerError,
+                ),
+            ):
                 action = context["request"].audit_action
                 security_event(
                     action,
                     actor_id=context["request"].user.pk,
-                    result="duplicate" if isinstance(exc, DuplicateReferenceError) else "rejected",
+                    result="duplicate"
+                    if isinstance(exc, (DuplicateReferenceError, DuplicateCustomerError))
+                    else "rejected",
                     tenant_id=authorized_audit_tenant(context["request"]),
                 )
             if isinstance(exc, (InvalidInvitationError, InvalidMembershipError, LastManagerError)):

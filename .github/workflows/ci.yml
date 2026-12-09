@@ -135,6 +135,9 @@ jobs:
 
     env:
       POSTGRES_PASSWORD: ci-test-password
+      # Synthetic, independent test key; never use in deployment.
+      CUSTOMER_CPF_HMAC_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+      CUSTOMER_CPF_HMAC_KEY_VERSION: v1
 
     steps:
       - name: Checkout repository
@@ -150,6 +153,8 @@ jobs:
         run: |
           docker compose exec -T api python manage.py migrate --noinput
           docker compose exec -T api python manage.py migrate --noinput
+          docker compose exec -T api python manage.py initialize_customer_cpf_key
+          docker compose exec -T api python manage.py initialize_customer_cpf_key
           curl --fail http://localhost:8000/health/ready/
 
       - name: Check dependency outages

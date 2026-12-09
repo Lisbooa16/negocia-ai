@@ -21,6 +21,8 @@ def run_production(extra, code="import django; django.setup()"):
         {
             "PYTHONPATH": str(ROOT / "src"),
             "DJANGO_SETTINGS_MODULE": "config.settings.production",
+            "CUSTOMER_CPF_HMAC_KEY": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "CUSTOMER_CPF_HMAC_KEY_VERSION": "v1",
             **extra,
         }
     )
@@ -121,3 +123,28 @@ def test_production_session_cookie_policy():
         "Lax",
         28800,
     ]
+
+
+@pytest.mark.parametrize(
+    "key,version",
+    [
+        ("", "v1"),
+        ("invalid!", "v1"),
+        ("c2hvcnQ=", "v1"),
+        ("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", ""),
+        ("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", "invalid/version"),
+    ],
+)
+def test_production_requires_customer_key(key, version):
+    result = run_production(
+        {
+            "DJANGO_SECRET_KEY": SECRET,
+            "DJANGO_ALLOWED_HOSTS": "api.example.com",
+            "DATABASE_URL": "postgresql://test:test@localhost/test",
+            "REDIS_URL": "redis://localhost:6379/0",
+            "CUSTOMER_CPF_HMAC_KEY": key,
+            "CUSTOMER_CPF_HMAC_KEY_VERSION": version,
+        }
+    )
+    assert result.returncode != 0
+    assert "CUSTOMER_CPF_HMAC_KEY" in result.stderr

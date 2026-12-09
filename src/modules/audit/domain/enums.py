@@ -8,6 +8,8 @@ class AuditOutcome(StrEnum):
 
 
 class AuditAction(StrEnum):
+    CUSTOMER_CREATE = "customer.create"
+    CUSTOMER_UPDATE = "customer.update"
     LOGIN = "auth.login"
     LOGOUT = "auth.logout"
     ACCESS_DENIED = "access.denied"
@@ -44,6 +46,7 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    CUSTOMER = "CUSTOMER"
     TENANT = "TENANT"
     CREDITOR = "CREDITOR"
     MEMBERSHIP = "MEMBERSHIP"
