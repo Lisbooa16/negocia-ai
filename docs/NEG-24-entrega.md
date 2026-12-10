@@ -5,6 +5,9 @@ Branch: `feat/NEG-24`. Base verificada: `origin/develop` no merge
 `984261ddcd9e11facbce51f662c95830e505e2c5` do PR #15, já integrado.
 Nenhum merge do NEG-24 deve ser realizado automaticamente.
 
+PR: [#16](https://github.com/Lisbooa16/negocia-ai/pull/16).
+Código validado: `25dec03a85c73f7ea3e4eec933d87de95892cd28`.
+
 ## Implementação e contrato
 
 Importação síncrona v1, limitada, integralmente atômica, com deduplicação e
@@ -112,7 +115,15 @@ Docker isolado `neg24-validation`. Bancos e portas exclusivos. Unitários sem se
 | pre-commit --all-files | Todos os hooks aprovados |
 | Compose isolado build/up/healthchecks | Aprovado |
 | Migrations e inicialização CPF executadas duas vezes | Aprovadas; readiness 200 |
-| Cobertura completa e CI remoto | Em validação; atualizar antes da entrega final |
+| pytest --cov=src --cov-branch --cov-report=term-missing, local | 1.536 aprovados no snapshot anterior, 95% |
+| CI final, código 25dec03 | 1.546 aprovados; cobertura global com branches de 96% |
+| Fast quality checks / Backend Validation / Docker Smoke Test | Três jobs aprovados |
+
+Evidência remota: [Backend CI #42](https://github.com/Lisbooa16/negocia-ai/actions/runs/48639634945).
+O job Backend Validation executou a suíte final em 146,44 s, sem falhas ou skips.
+São 620 unitários e 926 integrações. O relatório de cobertura do CI registrou
+4.509 statements, 148 statements não cobertos, 766 branches e 40 branches parciais,
+com resultado global arredondado de 96%. Migrations e OpenAPI também passaram no CI.
 
 Coleta atual: 1.546 testes, 152 novos sobre o baseline 1.394 (83 unitários e
 69 de integração). Os cenários cobrem preservação financeira até versão 3 e estados
@@ -156,6 +167,6 @@ banco existente do projeto foi removido.
 Uma repetição adicional após o reforço do parser foi interrompida pela ausência
 dos containers locais (connection timeout), depois de a suíte de 923 integrações
 e a execução completa de 1.536 testes terem passado. Os três novos cenários de
-integração e a revisão final serão comprovados pelo CI remoto. A cobertura local
-desse snapshot anterior foi 95%; o primeiro CI Linux registrou 96% com 1.536 testes.
+integração e a revisão final foram comprovados pelo CI remoto: 1.546 aprovados.
+A cobertura local desse snapshot anterior foi 95%; o CI Linux final registrou 96%.
 Não interpretar a execução local interrompida como sucesso ou falha funcional.
