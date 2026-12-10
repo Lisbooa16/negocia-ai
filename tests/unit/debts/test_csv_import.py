@@ -39,6 +39,25 @@ def test_quotes_and_normalization():
     )
 
 
+def test_quoted_escapes_and_literal_quote():
+    for name, expected in [
+        ('"Consumidor ""Exemplo"""', 'Consumidor "Exemplo"'),
+        ('Consumidor "Exemplo', 'Consumidor "Exemplo'),
+    ]:
+        assert (
+            CSVImportParser().parse(content(ROW.replace("Consumidor Exemplo", name)))[0].full_name
+            == expected
+        )
+
+
+def test_multiline_field_stops_before_csv_allocation():
+    with pytest.raises(InvalidImportError) as error:
+        CSVImportParser().parse(
+            content(ROW.replace("Consumidor Exemplo", '"' + "x\n" * 50000 + '"'))
+        )
+    assert error.value.errors[0].line == 2 and error.value.errors[0].code == "invalid_characters"
+
+
 @pytest.mark.parametrize(
     "data",
     [

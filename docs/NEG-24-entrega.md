@@ -103,7 +103,8 @@ Docker isolado `neg24-validation`. Bancos e portas exclusivos. Unitários sem se
 | manage.py check | Sem problemas |
 | makemigrations --check --dry-run | Nenhuma alteração pendente |
 | spectacular --validate --fail-on-warn | Aprovado; arquivo multipart binário |
-| pytest tests/unit | 613 aprovados |
+| pytest tests/unit | 615 aprovados |
+| pytest tests/integration | 923 aprovados; PostgreSQL e Redis reais |
 | Testes dedicados iniciais NEG-24 | 60 aprovados |
 | Concorrência/desempenho, incluindo cadastros individuais | 23 aprovados |
 | Ruff check / format | Aprovados |
@@ -111,9 +112,9 @@ Docker isolado `neg24-validation`. Bancos e portas exclusivos. Unitários sem se
 | pre-commit --all-files | Todos os hooks aprovados |
 | Compose isolado build/up/healthchecks | Aprovado |
 | Migrations e inicialização CPF executadas duas vezes | Aprovadas; readiness 200 |
-| Integração completa, cobertura e CI remoto | Em validação; atualizar antes da entrega final |
+| Cobertura completa e CI remoto | Em validação; atualizar antes da entrega final |
 
-Coleta atual: 1.536 testes, 142 novos sobre o baseline 1.394 (76 unitários e
+Coleta atual: 1.538 testes, 144 novos sobre o baseline 1.394 (78 unitários e
 66 de integração). Os cenários cobrem preservação financeira até versão 3 e estados
 terminais, replay por outro Manager, rollback após cada inserção, quota Redis real,
 FK/uniqueness/CHECKs, reverse/reapply sobre dados NEG-26 e concorrência com inspeção

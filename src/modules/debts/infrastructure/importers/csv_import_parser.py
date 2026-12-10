@@ -110,16 +110,30 @@ class CSVImportParser:
         # A quoted field can contain at most two source quotes per decoded char.
         for line, value in enumerate(io.StringIO(text, newline=""), start=1):
             quoted = False
+            field_start = True
             width = 0
-            for char in value:
-                if char == '"':
-                    quoted = not quoted
+            index = 0
+            while index < len(value):
+                char = value[index]
+                if char in "\r\n" and quoted:
+                    raise InvalidImportError(
+                        (ImportErrorDetail(line, "file", "invalid_characters"),)
+                    )
+                if char == '"' and (quoted or field_start):
+                    if quoted and value[index + 1 : index + 2] == '"':
+                        width += 1
+                        index += 1
+                    else:
+                        quoted = not quoted
                 if char == "," and not quoted:
                     width = 0
+                    field_start = True
                 else:
                     width += 1
+                    field_start = False
                 if width > 2 * self.max_field + 4:
                     raise InvalidImportError((ImportErrorDetail(line, "file", "field_too_large"),))
+                index += 1
             yield value
 
     @staticmethod
