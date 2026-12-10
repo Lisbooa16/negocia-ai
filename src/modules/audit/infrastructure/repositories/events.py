@@ -5,7 +5,13 @@ from django.db import DatabaseError
 
 from modules.audit.application.query import AuditFilters, AuditPage, AuditPagination
 from modules.audit.domain.entities import AuditEvent
-from modules.audit.domain.enums import AuditAction, AuditOutcome, AuditReason, AuditTargetType
+from modules.audit.domain.enums import (
+    AuditAction,
+    AuditActorKind,
+    AuditOutcome,
+    AuditReason,
+    AuditTargetType,
+)
 from modules.audit.domain.exceptions import AuditUnavailableError
 from modules.audit.domain.metadata import AuditMetadata
 from modules.audit.infrastructure.correlation import correlation_id
@@ -20,6 +26,9 @@ def entity(row: Row) -> AuditEvent:
         action=AuditAction(row.action),
         outcome=AuditOutcome(row.outcome),
         correlation_id=row.correlation_id,
+        actor_kind=AuditActorKind(row.actor_kind),
+        consumer_actor_id=row.consumer_actor_id,
+        consumer_session_id=row.consumer_session_id,
         actor_id=row.actor_id,
         actor_ref=row.actor_ref,
         actor_verified=row.actor_verified,

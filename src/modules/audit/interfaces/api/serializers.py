@@ -2,7 +2,13 @@ from datetime import datetime
 
 from rest_framework import serializers
 
-from modules.audit.domain.enums import AuditAction, AuditOutcome, AuditReason, AuditTargetType
+from modules.audit.domain.enums import (
+    AuditAction,
+    AuditActorKind,
+    AuditOutcome,
+    AuditReason,
+    AuditTargetType,
+)
 from modules.identity.interfaces.api.serializers import StrictSerializer
 
 
@@ -38,6 +44,9 @@ class AuditResponse(serializers.Serializer):
     occurred_at = serializers.DateTimeField()
     actor_id = serializers.IntegerField(allow_null=True)
     actor_verified = serializers.BooleanField()
+    actor_kind = serializers.ChoiceField(choices=list(AuditActorKind))
+    consumer_actor_id = serializers.UUIDField(allow_null=True)
+    consumer_session_id = serializers.UUIDField(allow_null=True)
     tenant_id = serializers.UUIDField()
     action = serializers.ChoiceField(choices=list(AuditAction))
     outcome = serializers.ChoiceField(choices=list(AuditOutcome))

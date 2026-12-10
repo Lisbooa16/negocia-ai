@@ -5,7 +5,13 @@ from uuid import UUID, uuid4
 from django.db import DatabaseError, transaction
 
 from modules.audit.domain.entities import AuditEvent
-from modules.audit.domain.enums import AuditAction, AuditOutcome, AuditReason, AuditTargetType
+from modules.audit.domain.enums import (
+    AuditAction,
+    AuditActorKind,
+    AuditOutcome,
+    AuditReason,
+    AuditTargetType,
+)
 from modules.audit.domain.exceptions import AuditUnavailableError
 from modules.audit.domain.metadata import AuditMetadata
 from modules.audit.infrastructure.correlation import correlation_id
@@ -18,12 +24,17 @@ def record(
     action: str,
     *,
     actor_id: int | None = None,
+    actor_kind: AuditActorKind | None = None,
+    consumer_actor_id: UUID | None = None,
+    consumer_session_id: UUID | None = None,
+    target_type: AuditTargetType | None = None,
     actor_ref: str | None = None,
     tenant_id: UUID | None = None,
     resource_id: UUID | None = None,
     result: str = "success",
     metadata: AuditMetadata | None = None,
     mandatory: bool = False,
+    security_revocation: bool = False,
 ) -> None:
     action = {
         "create_tenant": "tenant.create",
@@ -67,7 +78,22 @@ def record(
         resource_id = None
     prefix = action.split(".")[0].upper()
     target = (
-        AuditTargetType(prefix) if resource_id and prefix in AuditTargetType.__members__ else None
+        target_type
+        or {
+            "consumer.verification.confirm": AuditTargetType.CONSUMER_VERIFICATION,
+            "consumer.verification.revoke": AuditTargetType.CONSUMER_VERIFICATION,
+            "consumer.grant.issue": AuditTargetType.CONSUMER_GRANT,
+            "consumer.grant.consume": AuditTargetType.CONSUMER_GRANT,
+            "consumer.grant.revoke": AuditTargetType.CONSUMER_GRANT,
+            "consumer.session.logout": AuditTargetType.CONSUMER_SESSION,
+            "consumer.debt.list": AuditTargetType.CONSUMER_SESSION,
+            "consumer.debt.read": AuditTargetType.DEBT,
+        }.get(action)
+        or (
+            AuditTargetType(prefix)
+            if resource_id and prefix in AuditTargetType.__members__
+            else None
+        )
     )
     event = AuditEvent(
         uuid4(),
@@ -77,7 +103,10 @@ def record(
         correlation_id(),
         actor_id=actor_id,
         actor_ref=actor_ref if actor_id is None else None,
-        actor_verified=actor_id is not None,
+        actor_kind=actor_kind,
+        consumer_actor_id=consumer_actor_id,
+        consumer_session_id=consumer_session_id,
+        actor_verified=actor_id is not None or consumer_actor_id is not None,
         tenant_id=tenant_id,
         target_type=target,
         target_id=resource_id if target else None,
@@ -86,7 +115,11 @@ def record(
     )
     # Mandatory business events must propagate failure to the owning transaction,
     # regardless of their outcome. Denials outside it remain best effort.
-    if mandatory or (outcome == AuditOutcome.SUCCESS and action != "auth.logout"):
+    if mandatory or (
+        not (security_revocation and action == "consumer.grant.revoke")
+        and outcome == AuditOutcome.SUCCESS
+        and action not in ("auth.logout", "consumer.session.logout")
+    ):
         DjangoAuditWriter().append(event)
         return
     try:

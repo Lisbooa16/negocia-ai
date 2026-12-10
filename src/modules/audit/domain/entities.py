@@ -3,7 +3,14 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from .enums import AuditAction, AuditOutcome, AuditReason, AuditTargetType, valid_result
+from .enums import (
+    AuditAction,
+    AuditActorKind,
+    AuditOutcome,
+    AuditReason,
+    AuditTargetType,
+    valid_result,
+)
 from .exceptions import AuditValidationError
 from .metadata import AuditMetadata
 
@@ -23,6 +30,10 @@ class AuditEvent:
     target_id: UUID | None = None
     reason_code: AuditReason | None = None
     metadata: AuditMetadata = field(default_factory=AuditMetadata)
+
+    actor_kind: AuditActorKind | None = None
+    consumer_actor_id: UUID | None = None
+    consumer_session_id: UUID | None = None
 
     def __post_init__(self) -> None:
         for value in (self.id, self.correlation_id):
@@ -45,14 +56,44 @@ class AuditEvent:
                 continue
             if not isinstance(catalog_value, enum):
                 raise AuditValidationError("Invalid catalog value")
-        if type(self.actor_verified) is not bool or self.actor_verified != (
-            self.actor_id is not None
-        ):
-            raise AuditValidationError("Inconsistent actor")
-        if self.actor_id is not None and (
-            type(self.actor_id) is not int or self.actor_id <= 0 or self.actor_ref is not None
-        ):
-            raise AuditValidationError("Invalid authenticated actor")
+        kind = self.actor_kind
+        if kind is None:
+            kind = (
+                AuditActorKind.STAFF
+                if self.actor_id is not None
+                else AuditActorKind.DECLARED
+                if self.actor_ref is not None
+                else AuditActorKind.ANONYMOUS
+            )
+            object.__setattr__(self, "actor_kind", kind)
+        if not isinstance(kind, AuditActorKind) or type(self.actor_verified) is not bool:
+            raise AuditValidationError("Invalid actor kind")
+        if kind == AuditActorKind.CONSUMER:
+            if (
+                self.actor_id is not None
+                or self.actor_ref is not None
+                or not self.actor_verified
+                or self.tenant_id is None
+                or not isinstance(self.consumer_actor_id, UUID)
+                or not isinstance(self.consumer_session_id, UUID)
+            ):
+                raise AuditValidationError("Invalid consumer actor")
+        else:
+            if self.consumer_actor_id is not None or self.consumer_session_id is not None:
+                raise AuditValidationError("Consumer identity requires consumer kind")
+            if self.actor_verified != (kind == AuditActorKind.STAFF):
+                raise AuditValidationError("Inconsistent actor")
+            if kind == AuditActorKind.STAFF:
+                if (
+                    type(self.actor_id) is not int
+                    or self.actor_id <= 0
+                    or self.actor_ref is not None
+                ):
+                    raise AuditValidationError("Invalid authenticated actor")
+            elif self.actor_id is not None or (self.actor_ref is not None) != (
+                kind == AuditActorKind.DECLARED
+            ):
+                raise AuditValidationError("Invalid declared actor")
         if self.actor_ref is not None and (
             not isinstance(self.actor_ref, str)
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}", self.actor_ref)

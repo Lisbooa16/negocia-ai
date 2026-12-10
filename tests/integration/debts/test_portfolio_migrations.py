@@ -18,7 +18,7 @@ from .portfolio_helpers import creditor
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def test_populated_neg21_roundtrip_and_fk(world):
+def test_populated_neg21_roundtrip_and_fk(world, assert_historical_rows):
     a, _, users = world
     creditor(a)
     create_customer(a, users["ma"])
@@ -45,7 +45,7 @@ def test_populated_neg21_roundtrip_and_fk(world):
     try:
         executor.migrate(baseline)
         assert "debts_portfolio" not in connection.introspection.table_names()
-        assert before == [list(m.objects.order_by("pk").values()) for m in models]
+        assert_historical_rows(models, before, baseline)
         for _ in range(2):
             MigrationExecutor(connection).migrate(leaves)
             assert before == [list(m.objects.order_by("pk").values()) for m in models]

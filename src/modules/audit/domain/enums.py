@@ -7,7 +7,23 @@ class AuditOutcome(StrEnum):
     FAILURE = "FAILURE"
 
 
+class AuditActorKind(StrEnum):
+    STAFF = "STAFF"
+    CONSUMER = "CONSUMER"
+    SYSTEM = "SYSTEM"
+    DECLARED = "DECLARED"
+    ANONYMOUS = "ANONYMOUS"
+
+
 class AuditAction(StrEnum):
+    CONSUMER_VERIFICATION_CONFIRM = "consumer.verification.confirm"
+    CONSUMER_VERIFICATION_REVOKE = "consumer.verification.revoke"
+    CONSUMER_GRANT_ISSUE = "consumer.grant.issue"
+    CONSUMER_GRANT_CONSUME = "consumer.grant.consume"
+    CONSUMER_GRANT_REVOKE = "consumer.grant.revoke"
+    CONSUMER_SESSION_LOGOUT = "consumer.session.logout"
+    CONSUMER_DEBT_LIST = "consumer.debt.list"
+    CONSUMER_DEBT_READ = "consumer.debt.read"
     IMPORT_COMPLETE = "import.complete"
     DEBT_BALANCE_UPDATE = "debt.balance.update"
     CONTRACT_CREATE = "contract.create"
@@ -52,6 +68,9 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    CONSUMER_VERIFICATION = "CONSUMER_VERIFICATION"
+    CONSUMER_GRANT = "CONSUMER_GRANT"
+    CONSUMER_SESSION = "CONSUMER_SESSION"
     IMPORT = "IMPORT"
     CONTRACT = "CONTRACT"
     DEBT = "DEBT"
