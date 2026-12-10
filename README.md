@@ -1,5 +1,76 @@
 # Negocia AI
 
+## Acesso autorizado de consumidores — NEG-25
+
+O módulo `consumer_access` separa consumidor de staff: não cria User/Membership,
+não usa CPF como senha e não aceita sessão administrativa como autenticação de
+consumidor. Acesso público **desabilitado**: `CONSUMER_ACCESS_ENABLED=false`.
+Habilitar a flag no startup é rejeitado enquanto não houver integrações reais
+aprovadas de verificação de identidade e entrega segura. Fakes existem só nos testes.
+KYC e autenticação pública não estão concluídos.
+
+Após evidência autenticada por `IdentityVerifier`, uma verificação vinculada ao
+Customer/tenant permite grant aleatório de uso único (600 segundos). O port
+`SecureGrantDelivery` exige canal previamente verificado; não aceita contato
+arbitrário. O exchange consome grant, cria sessão e grava auditoria na mesma
+transação. A sessão tem validade absoluta de até 1800 segundos, limitada pela
+verificação, sem renovação automática. Só digests SHA-256 de credenciais com 256
+bits são persistidos. Falha de entrega revoga o grant; falha de auditoria impede
+emissão, exchange e liberação de dados financeiros.
+
+| Método | Endpoint sob `/api/v1/consumer/` |
+| --- | --- |
+| GET | `auth/csrf/` |
+| POST | `auth/exchange/` |
+| POST | `auth/logout/` |
+| GET | `debts/` |
+| GET | `debts/{debt_id}/` |
+
+Exchange recebe somente `{"token":"<credencial temporária>"}` no JSON, nunca na
+URL; corpo limitado a 1024 bytes. Os POSTs validam CSRF explicitamente antes das
+quotas. O cookie exclusivo `negocia_consumer_session` é HttpOnly, Secure por padrão,
+SameSite=Lax, host-only, Path=/api/v1/consumer/, Max-Age limitado à validade restante.
+Staff e consumidor podem coexistir. Logout revoga somente a sessão de consumidor,
+mesmo se sua auditoria estiver indisponível, e remove o cookie no mesmo escopo.
+Revogação de grant/verificação e suspensão do tenant bloqueiam a próxima consulta.
+Não há endpoint ou comando operacional irrestrito de emissão/revogação.
+
+Redis usa namespace `consumer-access` e chave independente `CONSUMER_RATE_HMAC_KEY`
+(mínimo 32 caracteres; sem fallback de segredo). Exchange: 5 por identificador e
+10 por REMOTE_ADDR em 300 segundos; consultas: 120 por sessão e 300 por origem no
+mesmo período, com quotas separadas. Redis/chave indisponível: 503; quota excedida:
+429 + Retry-After. X-Forwarded-For arbitrário é ignorado. O proxy deve limitar corpos
+a 1024 bytes e servir HTTPS; os endpoints permanecem bloqueados até a integração.
+
+O contexto autenticado deriva da sessão persistida e é revalidado pelo leitor SQL.
+Filtros de tenant/customer/CPF são rejeitados. Somente dívidas OPEN do próprio
+consumidor em tenant/credor/carteira ativos aparecem, ordenadas por created_at/id,
+com paginação SQL (20 por padrão, máximo 100). UUID externo, oculto e inexistente:
+mesmo 404. Campos: id, creditor_name (display_name, fallback legal_name), saldo BRL
+como string com duas casas, vencimento e balance_version vigente. Referência de
+contrato é omitida por falta de estratégia de apresentação aprovada. A projeção é
+comparada ao último snapshot em SQL; divergência retorna 503 sem dados ou reparo.
+A visibilidade não constitui elegibilidade para negociação.
+
+Auditoria tipada distingue STAFF/CONSUMER/SYSTEM/DECLARED/ANONYMOUS e preserva
+semântica histórica. CONSUMER tem UUIDs técnicos próprios, sem User fictício. FKs
+compostas PostgreSQL validadas e não diferíveis ligam verificação/customer,
+grant/verificação, sessão/grant e ator de auditoria/sessão ao tenant correto.
+Constraints garantem estados, timestamps, digests únicos e uma sessão por grant.
+As constraints financeiras anteriores, inclusive V1 OPEN, são mantidas.
+
+Respostas são private/no-store, Vary: Cookie e X-Correlation-ID gerado pelo servidor.
+Auditoria não contém CPF, credencial, digest, valores, payload ou evidência bruta.
+Requisições já autorizadas podem terminar após uma revogação posterior; não há
+cancelamento retroativo. SQL privilegiado ainda pode alterar registros; não há RLS.
+Antes do piloto: aprovar provedor, canal, autoridade operacional, reconciliação de
+entrega, retenção, gestão de segredos, controles de privacidade e capacidade das
+quotas. Não há declaração de conformidade integral LGPD. NEG-54 poderá usar esses
+contratos para a UX do portal após resolver essas dependências.
+
+Detalhes e evidências: [ADR-015](docs/adr/ADR-015-consumer-identity-and-authorized-debt-access.md)
+e [entrega NEG-25](docs/NEG-25-entrega.md).
+
 ## Importação atômica CSV — NEG-24
 
 Managers autenticados importam carteiras com sessão e CSRF:

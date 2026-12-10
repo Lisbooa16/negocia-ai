@@ -11,6 +11,7 @@ env = environ.Env()
 
 DEBUG = False
 INSTALLED_APPS = [
+    "modules.consumer_access.infrastructure.django.apps.ConsumerAccessConfig",
     "modules.audit.infrastructure.django.apps.AuditConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -139,3 +140,12 @@ IMPORT_MAX_FIELD_CHARS = _import_config["IMPORT_MAX_FIELD_CHARS"]
 IMPORT_RATE_LIMIT_ACTOR = _import_config["IMPORT_RATE_LIMIT_ACTOR"]
 IMPORT_RATE_LIMIT_TENANT = _import_config["IMPORT_RATE_LIMIT_TENANT"]
 IMPORT_RATE_LIMIT_WINDOW_SECONDS = _import_config["IMPORT_RATE_LIMIT_WINDOW_SECONDS"]
+
+# Fail closed until approved real verification AND secure delivery are integrated.
+CONSUMER_ACCESS_ENABLED = env.bool("CONSUMER_ACCESS_ENABLED", default=False)
+CONSUMER_COOKIE_NAME = "negocia_consumer_session"
+CONSUMER_COOKIE_PATH = "/api/v1/consumer/"
+CONSUMER_COOKIE_SECURE = True
+CONSUMER_GRANT_TTL_SECONDS = 600
+CONSUMER_SESSION_TTL_SECONDS = 1800
+CONSUMER_RATE_HMAC_KEY = env("CONSUMER_RATE_HMAC_KEY", default="")

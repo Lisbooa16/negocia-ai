@@ -18,6 +18,7 @@ from modules.tenancy.application.tenant_context import TenantContext
 def event(**kwargs):
     return replace(
         AuditEvent(uuid4(), datetime.now(UTC), AuditAction.LOGIN, AuditOutcome.SUCCESS, uuid4()),
+        actor_kind=None,  # Re-infer kind when this helper replaces the legacy actor fields.
         **kwargs,
     )
 

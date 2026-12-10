@@ -7,7 +7,24 @@ class AuditOutcome(StrEnum):
     FAILURE = "FAILURE"
 
 
+class AuditActorKind(StrEnum):
+    STAFF = "STAFF"
+    CONSUMER = "CONSUMER"
+    SYSTEM = "SYSTEM"
+    DECLARED = "DECLARED"
+    ANONYMOUS = "ANONYMOUS"
+
+
 class AuditAction(StrEnum):
+    CONSUMER_ACCESS_REQUEST = "consumer.access.request"
+    CONSUMER_VERIFICATION_CONFIRM = "consumer.verification.confirm"
+    CONSUMER_VERIFICATION_REVOKE = "consumer.verification.revoke"
+    CONSUMER_GRANT_ISSUE = "consumer.grant.issue"
+    CONSUMER_GRANT_CONSUME = "consumer.grant.consume"
+    CONSUMER_GRANT_REVOKE = "consumer.grant.revoke"
+    CONSUMER_SESSION_LOGOUT = "consumer.session.logout"
+    CONSUMER_DEBT_LIST = "consumer.debt.list"
+    CONSUMER_DEBT_READ = "consumer.debt.read"
     IMPORT_COMPLETE = "import.complete"
     DEBT_BALANCE_UPDATE = "debt.balance.update"
     CONTRACT_CREATE = "contract.create"
@@ -52,6 +69,9 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    CONSUMER_VERIFICATION = "CONSUMER_VERIFICATION"
+    CONSUMER_GRANT = "CONSUMER_GRANT"
+    CONSUMER_SESSION = "CONSUMER_SESSION"
     IMPORT = "IMPORT"
     CONTRACT = "CONTRACT"
     DEBT = "DEBT"
@@ -64,6 +84,44 @@ class AuditTargetType(StrEnum):
 
 
 def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason | None) -> bool:
+    consumer_actions = {
+        AuditAction.CONSUMER_ACCESS_REQUEST,
+        AuditAction.CONSUMER_VERIFICATION_CONFIRM,
+        AuditAction.CONSUMER_VERIFICATION_REVOKE,
+        AuditAction.CONSUMER_GRANT_ISSUE,
+        AuditAction.CONSUMER_GRANT_CONSUME,
+        AuditAction.CONSUMER_GRANT_REVOKE,
+        AuditAction.CONSUMER_SESSION_LOGOUT,
+        AuditAction.CONSUMER_DEBT_LIST,
+        AuditAction.CONSUMER_DEBT_READ,
+    }
+    if action in consumer_actions:
+        return (
+            (outcome == AuditOutcome.SUCCESS and reason is None)
+            or (
+                outcome == AuditOutcome.DENIED
+                and reason
+                in {
+                    AuditReason.CSRF_REJECTED,
+                    AuditReason.INVALID_CREDENTIALS,
+                    AuditReason.NOT_AUTHENTICATED,
+                    AuditReason.RATE_LIMITED,
+                    AuditReason.RESOURCE_NOT_FOUND_OR_OUT_OF_SCOPE,
+                    AuditReason.INVALID_CONTEXT,
+                    AuditReason.BUSINESS_RULE_VIOLATION,
+                    AuditReason.DUPLICATE_RESOURCE,
+                }
+            )
+            or (
+                outcome == AuditOutcome.FAILURE
+                and reason
+                in {
+                    AuditReason.PERSISTENCE_FAILURE,
+                    AuditReason.AUTHENTICATION_UNAVAILABLE,
+                    AuditReason.RATE_LIMITER_UNAVAILABLE,
+                }
+            )
+        )
     if outcome == AuditOutcome.SUCCESS:
         return reason is None and action != AuditAction.ACCESS_DENIED
     if outcome == AuditOutcome.FAILURE:

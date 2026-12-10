@@ -44,7 +44,7 @@ def test_initial_open_migration_preserves_terminal_updates(world, status, amount
         MigrationExecutor(connection).migrate(leaves)
 
 
-def test_populated_neg23_roundtrip(world):
+def test_populated_neg23_roundtrip(world, assert_historical_rows):
     a, _, users = world
     resources = setup(a, users["ma"])
     debt = create_debt(a, resources[3], resources[2], users["ma"])
@@ -67,7 +67,7 @@ def test_populated_neg23_roundtrip(world):
                 state.get_model("debts", "DebtBalanceVersion").objects.values().get(debt_id=debt.id)
             )
             assert old == {key: initial[key] for key in old_fields}
-            assert before == [list(model.objects.order_by("pk").values()) for model in preserved]
+            assert_historical_rows(preserved, before, baseline)
             MigrationExecutor(connection).migrate(leaves)
             assert DebtBalanceVersion.objects.values().get(debt_id=debt.id) == initial
             assert before == [list(model.objects.order_by("pk").values()) for model in preserved]

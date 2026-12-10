@@ -15,7 +15,7 @@ def test_audit_migrations_preserve_populated_baseline(world):
     session.save()
     original = (Tenant.objects.count(), Creditor.objects.count(), Membership.objects.count())
     executor = MigrationExecutor(connection)
-    leaf = executor.loader.graph.leaf_nodes("audit")
+    leaf = executor.loader.graph.leaf_nodes()
     try:
         executor.migrate([("audit", None)])
         assert "audit_auditevent" not in connection.introspection.table_names()

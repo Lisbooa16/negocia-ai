@@ -5,6 +5,7 @@ from django.db.models import Q
 
 from modules.audit.domain.enums import (
     AuditAction,
+    AuditActorKind,
     AuditOutcome,
     AuditReason,
     AuditTargetType,
@@ -33,13 +34,18 @@ def result_constraint():
 class AuditEvent(models.Model):
     id = models.UUIDField(primary_key=True, editable=False)
     occurred_at = models.DateTimeField()
+    actor_kind = models.CharField(
+        max_length=10, choices=choices(AuditActorKind), default="ANONYMOUS"
+    )
+    consumer_actor_id = models.UUIDField(null=True)
+    consumer_session_id = models.UUIDField(null=True)
     actor_id = models.PositiveBigIntegerField(null=True)
     actor_ref = models.CharField(max_length=100, null=True)
     actor_verified = models.BooleanField()
     tenant_id = models.UUIDField(null=True)
     action = models.CharField(max_length=40, choices=choices(AuditAction))
     outcome = models.CharField(max_length=10, choices=choices(AuditOutcome))
-    target_type = models.CharField(max_length=20, null=True, choices=choices(AuditTargetType))
+    target_type = models.CharField(max_length=24, null=True, choices=choices(AuditTargetType))
     target_id = models.UUIDField(null=True)
     reason_code = models.CharField(max_length=45, null=True, choices=choices(AuditReason))
     correlation_id = models.UUIDField(db_index=True)
@@ -58,12 +64,35 @@ class AuditEvent(models.Model):
             ),
             models.CheckConstraint(condition=result_constraint(), name="audit_valid_result"),
             models.CheckConstraint(
-                condition=Q(actor_id__isnull=True, actor_verified=False)
-                | Q(
-                    actor_id__isnull=False,
-                    actor_id__gt=0,
-                    actor_verified=True,
-                    actor_ref__isnull=True,
+                condition=(
+                    Q(
+                        actor_kind="STAFF",
+                        actor_id__isnull=False,
+                        actor_id__gt=0,
+                        actor_verified=True,
+                        actor_ref__isnull=True,
+                        consumer_actor_id__isnull=True,
+                        consumer_session_id__isnull=True,
+                    )
+                    | Q(
+                        actor_kind="CONSUMER",
+                        actor_id__isnull=True,
+                        actor_ref__isnull=True,
+                        actor_verified=True,
+                        tenant_id__isnull=False,
+                        consumer_actor_id__isnull=False,
+                        consumer_session_id__isnull=False,
+                    )
+                    | (
+                        Q(actor_kind="DECLARED", actor_ref__isnull=False)
+                        | Q(actor_kind__in=["ANONYMOUS", "SYSTEM"], actor_ref__isnull=True)
+                    )
+                    & Q(
+                        actor_id__isnull=True,
+                        actor_verified=False,
+                        consumer_actor_id__isnull=True,
+                        consumer_session_id__isnull=True,
+                    )
                 ),
                 name="audit_valid_actor",
             ),
