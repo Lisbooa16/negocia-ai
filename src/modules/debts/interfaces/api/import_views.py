@@ -38,18 +38,17 @@ class ImportView(PortfolioAPIView):
         return result
 
     def initial(self, request, *args, **kwargs):
-        # Django's session user is available before DRF's CSRF check, which itself
-        # may parse multipart. Authorize and limit before that bounded parsing.
-        user = request._request.user
-        if user.is_authenticated:
+        # The bounded upload handler is already installed if session CSRF checks
+        # parse multipart. Business quota belongs only to CSRF-valid authorized POSTs.
+        super().initial(request, *args, **kwargs)
+        if request.method == "POST":
             with authorized_operation(
-                user.pk, kwargs["tenant_id"], "debt:import", write=False
+                request.user.pk, kwargs["tenant_id"], "debt:import", write=False
             ) as context:
                 request.authorized_tenant_context = context
                 portfolio_id = self.portfolio_uuid(kwargs["portfolio_id"])
                 DjangoImportRepository().portfolio(context, portfolio_id)
-                RedisImportRateLimiter().consume_import(user.pk, str(context.tenant_id))
-        super().initial(request, *args, **kwargs)
+                RedisImportRateLimiter().consume_import(request.user.pk, str(context.tenant_id))
 
     @extend_schema(
         request=ImportRequest,

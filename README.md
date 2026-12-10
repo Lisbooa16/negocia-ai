@@ -40,7 +40,9 @@ cabeçalhos/colunas divergentes, CPF inválido e duplicidade de dívida no arqui
 
 Todas devem ser positivas. Redis usa a configuração existente LOGIN_REDIS_URL
 (derivada de REDIS_URL; TEST_REDIS_URL nos testes), com namespace próprio, quotas
-atômicas por ator e tenant e TTL; replays também consomem tentativas. Indisponível:
+atômicas por ator e tenant e TTL. Somente POST autenticado, autorizado e com CSRF
+válido consome quota; replays também consomem tentativas. GET, OPTIONS e POST com
+CSRF inválido não consomem quota. Indisponível:
 503. Quota excedida: 429 e Retry-After. Upload limitado em memória por handler
 exclusivo; proxy de produção deve limitar corpo multipart a limite do arquivo +
 65536 bytes (2162688 por padrão). Não há armazenamento persistente do CSV.

@@ -6,7 +6,8 @@ Branch: `feat/NEG-24`. Base verificada: `origin/develop` no merge
 Nenhum merge do NEG-24 deve ser realizado automaticamente.
 
 PR: [#16](https://github.com/Lisbooa16/negocia-ai/pull/16).
-Código validado: `25dec03a85c73f7ea3e4eec933d87de95892cd28`.
+Código da entrega inicial validado: `25dec03a85c73f7ea3e4eec933d87de95892cd28`.
+A correção posterior de code review está descrita ao final deste relatório.
 
 ## Implementação e contrato
 
@@ -125,7 +126,7 @@ São 620 unitários e 926 integrações. O relatório de cobertura do CI registr
 4.509 statements, 148 statements não cobertos, 766 branches e 40 branches parciais,
 com resultado global arredondado de 96%. Migrations e OpenAPI também passaram no CI.
 
-Coleta atual: 1.546 testes, 152 novos sobre o baseline 1.394 (83 unitários e
+Coleta antes da revisão P2: 1.546 testes, 152 novos sobre o baseline 1.394 (83 unitários e
 69 de integração). Os cenários cobrem preservação financeira até versão 3 e estados
 terminais, replay por outro Manager, rollback após cada inserção, quota Redis real,
 FK/uniqueness/CHECKs, reverse/reapply sobre dados NEG-26 e concorrência com inspeção
@@ -170,3 +171,27 @@ e a execução completa de 1.536 testes terem passado. Os três novos cenários 
 integração e a revisão final foram comprovados pelo CI remoto: 1.546 aprovados.
 A cobertura local desse snapshot anterior foi 95%; o CI Linux final registrou 96%.
 Não interpretar a execução local interrompida como sucesso ou falha funcional.
+
+## Code review — quota de negócio após CSRF
+
+Corrigido o apontamento P2: ImportView.initial primeiro executa autenticação,
+permissões e CSRF do DRF. Somente POST prossegue para autorização de tenant,
+verificação da carteira e consumo da quota Redis. GET, HEAD, OPTIONS, usuários
+sem autorização e POST com CSRF ausente/inválido não consomem quota.
+
+O upload handler limitado continua instalado em initialize_request, antes de o
+CSRF poder interpretar multipart. O parsing de conteúdo CSV permanece depois da
+quota e fora dos locks financeiros. Proteção de ingresso anterior ao CSRF deve
+usar um limite separado; a quota de negócio não representa essa proteção.
+POSTs autorizados e replays continuam consumindo uma tentativa cada.
+
+Foram adicionadas 11 regressões em test_csv_import_quota_order.py. A execução local
+com PostgreSQL 17/Redis 7.4 reais aprovou 78 testes relacionados à importação em
+27,54 s. Também passaram Mypy (248 arquivos), Django check, ausência de migrations
+pendentes e validação OpenAPI. README e ADR-014 foram alinhados à ordem corrigida.
+
+A suíte passa a ter 1.557 testes: 620 unitários e 937 integrações, totalizando
+163 testes novos sobre o baseline NEG-26 (83 unitários e 80 integrações).
+A validação integral da revisão está nos [checks do PR #16](https://github.com/Lisbooa16/negocia-ai/pull/16/checks).
+As medições financeiras anteriores permanecem como evidência histórica; esta
+correção altera a ordem de admissão HTTP, sem otimizar a transação de importação.

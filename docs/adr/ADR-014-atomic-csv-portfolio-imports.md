@@ -40,8 +40,13 @@ import permission composes consumer, contract and debt creation; it is deliberat
 not granted to Operators. No staff/superuser bypass. Session/CSRF, explicit
 TenantContext, correlation IDs and private/no-store responses remain in force.
 
-Preliminary authorization and portfolio scope check precede Redis quotas and the
-CSRF multipart parse. Rate limiting counts attempts including replays; initial
+Session authentication and CSRF validation precede the business quota. The bounded
+upload handler is installed before those checks, since CSRF may parse multipart.
+Only POST requests with valid CSRF, tenant authorization and portfolio scope consume
+Redis quota; GET, HEAD, OPTIONS and CSRF-rejected requests consume none. CSV decoding
+and domain parsing still follow quota consumption. Any protection required before
+CSRF must use a separate ingress limit rather than this business quota.
+Rate limiting counts authorized attempts including replays; initial
 defaults are 10 per actor and 30 per tenant per hour. Atomic Redis counters with
 TTL use an independent portfolio-import namespace. Fail closed with 503 on Redis
 failure, or 429 with Retry-After on quota exhaustion. No network calls take place
