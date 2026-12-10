@@ -52,3 +52,20 @@ class DuplicateDebtError(Exception):
 
 class FinancialRelationshipError(Exception):
     pass
+
+
+class BalanceConflictError(Exception):
+    def __init__(self, code: str) -> None:
+        if code not in {
+            "version_conflict",
+            "idempotency_conflict",
+            "invalid_transition",
+            "no_change",
+        }:
+            raise ValueError("Invalid conflict code")
+        self.code = code
+        super().__init__(code)
+
+
+class FinancialStateUnavailableError(Exception):
+    pass

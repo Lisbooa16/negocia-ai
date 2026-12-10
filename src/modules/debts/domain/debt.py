@@ -49,7 +49,7 @@ class Debt:
         validate_timestamp(self.updated_at)
         if self.updated_at < self.created_at or type(self.due_date) is not date:
             raise InvalidFinancialError("Invalid financial dates")
-        if type(self.balance_version) is not int or self.balance_version < 1:
+        if type(self.balance_version) is not int or not 1 <= self.balance_version <= 2**63 - 1:
             raise InvalidFinancialError("Positive version required")
         object.__setattr__(self, "external_reference", technical_reference(self.external_reference))
         object.__setattr__(

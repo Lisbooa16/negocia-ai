@@ -1,5 +1,57 @@
 # Negocia AI
 
+## Atualizações versionadas de saldo — NEG-26
+
+Managers podem registrar ajustes, baixas administrativas e cancelamentos em
+`POST /api/v1/tenants/{tenant_id}/debts/{debt_id}/balance-updates/`.
+Managers e Operators consultam o histórico em
+`GET /api/v1/tenants/{tenant_id}/debts/{debt_id}/balance-versions/`.
+Ambos exigem sessão e vínculo ativo no tenant ativo; mutações exigem CSRF.
+Não há bypass de staff/superuser. Respostas incluem `X-Correlation-ID` gerado
+pelo servidor e `Cache-Control: no-store, private`.
+
+```json
+{"expected_version":1,"external_update_reference":"update-001","outstanding_amount":"4500.00","status":"OPEN","source":"EXTERNAL","reason_code":"CREDITOR_BALANCE_UPDATE"}
+```
+
+Nova alteração retorna 201 com `replayed:false` e `snapshot`. Repetir a mesma
+intenção e chave retorna 200 com `replayed:true` e o snapshot histórico original,
+mesmo após alterações posteriores. A dívida atual permanece na última versão.
+Chaves são técnicas, normalizadas, sem dados pessoais, até 100 caracteres e
+únicas por dívida no PostgreSQL. Valores como `"4500"` e `"4500.00"` são equivalentes.
+Somente operações confirmadas reservam a chave; rollback permite nova tentativa.
+
+| Estado solicitado | Saldo e motivo |
+| --- | --- |
+| OPEN | String decimal positiva, diferente do saldo atual; BALANCE_CORRECTION ou CREDITOR_BALANCE_UPDATE |
+| SETTLED | `"0.00"`; SETTLEMENT_CONFIRMED |
+| CANCELLED | Omitir outstanding_amount, inclusive null é rejeitado; CREDITOR_CANCELLATION ou INVALID_DEBT |
+
+Origem: MANUAL ou EXTERNAL, declarada por Manager. Baixa não processa pagamento.
+Cancelamento preserva o saldo bloqueado e o histórico. SETTLED/CANCELLED são
+terminais. Credor/carteira inativos permitem administração e histórico sem
+reativação; tenant suspenso bloqueia ambos. Não há cálculos de juros ou acordos.
+
+`expected_version` é inteiro JSON estrito positivo; valores monetários são strings
+com até duas casas, sem expoente ou arredondamento. A moeda permanece BRL.
+Campos desconhecidos são rejeitados. HTTP 409 distingue `version_conflict`,
+`idempotency_conflict`, `invalid_transition` e `no_change`. Histórico divergente
+retorna 503 `financial_state_unavailable`, sem reparo automático. Falhas de auditoria
+ou persistência retornam 503 e revertem snapshot, projeção e evento juntos.
+
+Histórico: `?limit=20&offset=0`, limite 1–100, offset não negativo, ordem version DESC,
+paginação SQL e campos anteriores nulos em V1. Dívida externa/inexistente retorna
+404 indistinguível. Não há edição/exclusão de snapshots por API.
+
+Aplicar `uv run python manage.py migrate` antes de servir a atualização. Migrations
+são aditivas e preservam V1. Rollback de schema com V2+ pode destruir campos ou
+ser incompatível com os novos dados; usar correções progressivas em produção.
+Locks seguem Tenant → User → Membership → Debt. SQL privilegiado ainda pode
+contornar imutabilidade e igualdade entre tabelas; não há triggers ou RLS.
+
+Decisões e validações: [ADR-013](docs/adr/ADR-013-versioned-debt-balance-updates-and-idempotency.md)
+e [entrega NEG-26](docs/NEG-26-entrega.md).
+
 ## Contratos, dívidas e saldo inicial — NEG-23
 
 O módulo debts cadastra Contract, Debt e DebtBalanceVersion inicial, com valores

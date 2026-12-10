@@ -4,6 +4,8 @@ from typing import ClassVar
 from django.db import models
 from django.db.models import F, Q
 
+from modules.debts.domain.balance_version import BalanceReason, BalanceSource
+
 
 class Customer(models.Model):
     id = models.UUIDField(primary_key=True, editable=False)
@@ -221,22 +223,103 @@ class DebtBalanceVersion(models.Model):
         max_length=9, choices=[(s, s) for s in ["OPEN", "SETTLED", "CANCELLED"]]
     )
     occurred_at = models.DateTimeField()
-    source = models.CharField(
-        max_length=24, choices=[("INITIAL_REGISTRATION", "INITIAL_REGISTRATION")]
-    )
+    source = models.CharField(max_length=24, choices=[(s.value, s.value) for s in BalanceSource])
     actor_id = models.PositiveBigIntegerField(null=True)
     external_update_reference = models.CharField(max_length=100, null=True)
+    previous_outstanding_amount = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    previous_status = models.CharField(max_length=9, null=True)
+    reason_code = models.CharField(
+        max_length=24, null=True, choices=[(r.value, r.value) for r in BalanceReason]
+    )
 
     class Meta:
         constraints: ClassVar = [
             models.UniqueConstraint(fields=["debt", "version"], name="balance_debt_version_unique"),
+            models.UniqueConstraint(
+                fields=["debt", "external_update_reference"], name="balance_debt_reference_unique"
+            ),
+            models.CheckConstraint(
+                condition=Q(reason_code__isnull=True)
+                | Q(reason_code__in=[r.value for r in BalanceReason]),
+                name="balance_reason_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(previous_outstanding_amount__isnull=True)
+                | Q(
+                    previous_outstanding_amount__gte=0,
+                    previous_outstanding_amount__lte=Decimal("9999999999999999.99"),
+                ),
+                name="balance_previous_finite",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    version=1,
+                    status="OPEN",
+                    source="INITIAL_REGISTRATION",
+                    previous_outstanding_amount__isnull=True,
+                    previous_status__isnull=True,
+                    reason_code__isnull=True,
+                    external_update_reference__isnull=True,
+                )
+                | (
+                    Q(
+                        version__gt=1,
+                        source__in=["MANUAL", "EXTERNAL"],
+                        previous_outstanding_amount__isnull=False,
+                        previous_outstanding_amount__gt=0,
+                        previous_status__isnull=False,
+                        previous_status="OPEN",
+                        reason_code__isnull=False,
+                        external_update_reference__isnull=False,
+                        actor_id__isnull=False,
+                    )
+                ),
+                name="balance_version_fields",
+            ),
+            models.CheckConstraint(
+                condition=Q(version=1)
+                | (
+                    Q(reason_code__isnull=False)
+                    & (
+                        Q(
+                            status="OPEN",
+                            reason_code__in=["BALANCE_CORRECTION", "CREDITOR_BALANCE_UPDATE"],
+                        )
+                        | Q(status="SETTLED", reason_code="SETTLEMENT_CONFIRMED")
+                        | Q(
+                            status="CANCELLED",
+                            reason_code__in=["CREDITOR_CANCELLATION", "INVALID_DEBT"],
+                        )
+                    )
+                ),
+                name="balance_reason_status",
+            ),
+            models.CheckConstraint(
+                condition=Q(version=1)
+                | ~Q(status="CANCELLED")
+                | (
+                    Q(previous_outstanding_amount__isnull=False)
+                    & Q(outstanding_amount=F("previous_outstanding_amount"))
+                ),
+                name="balance_cancel_preserves",
+            ),
+            models.CheckConstraint(
+                condition=Q(version=1)
+                | ~Q(status="OPEN")
+                | (
+                    Q(previous_outstanding_amount__isnull=False)
+                    & ~Q(outstanding_amount=F("previous_outstanding_amount"))
+                ),
+                name="balance_update_changes",
+            ),
             models.CheckConstraint(condition=Q(version__gt=0), name="balance_positive_version"),
             models.CheckConstraint(
                 condition=Q(actor_id__isnull=True) | Q(actor_id__gt=0),
                 name="balance_positive_actor",
             ),
             models.CheckConstraint(
-                condition=Q(source="INITIAL_REGISTRATION"), name="balance_source_valid"
+                condition=Q(source__in=[s.value for s in BalanceSource]),
+                name="balance_source_valid",
             ),
             models.CheckConstraint(
                 condition=Q(external_update_reference__isnull=True)

@@ -8,6 +8,7 @@ class AuditOutcome(StrEnum):
 
 
 class AuditAction(StrEnum):
+    DEBT_BALANCE_UPDATE = "debt.balance.update"
     CONTRACT_CREATE = "contract.create"
     DEBT_CREATE = "debt.create"
     PORTFOLIO_CREATE = "portfolio.create"

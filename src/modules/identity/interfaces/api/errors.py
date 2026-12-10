@@ -1,10 +1,11 @@
-from django.db import IntegrityError
+from django.db import DatabaseError, IntegrityError
 from django.http import JsonResponse
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
 
 from modules.audit.domain.exceptions import AuditUnavailableError, AuditValidationError
 from modules.debts.domain.exceptions import (
+    BalanceConflictError,
     ContractNotFoundError,
     CustomerKeyUnavailableError,
     CustomerNotFoundError,
@@ -14,6 +15,7 @@ from modules.debts.domain.exceptions import (
     DuplicateDebtError,
     DuplicatePortfolioError,
     FinancialRelationshipError,
+    FinancialStateUnavailableError,
     InactivePortfolioCreditorError,
     InvalidCustomerError,
     InvalidFinancialError,
@@ -59,6 +61,26 @@ def authorized_audit_tenant(request, attribute="authorized_tenant_context"):
 
 
 def exception_handler(exc, context):
+    if isinstance(exc, (BalanceConflictError, FinancialStateUnavailableError)):
+        request = context["request"]
+        unavailable = isinstance(exc, FinancialStateUnavailableError)
+        security_event(
+            getattr(request, "audit_action", "access.denied"),
+            actor_id=request.user.pk if request.user.is_authenticated else None,
+            tenant_id=authorized_audit_tenant(request),
+            result="persistence_failure" if unavailable else "rejected",
+        )
+        return Response(
+            {
+                "code": exc.code
+                if isinstance(exc, BalanceConflictError)
+                else "financial_state_unavailable",
+                "detail": "Financial state temporarily unavailable."
+                if unavailable
+                else "Balance update rejected.",
+            },
+            status=503 if unavailable else 409,
+        )
     if isinstance(exc, (InvitationLimitedError, InvitationUnavailableError)):
         request = context["request"]
         security_event(
@@ -70,7 +92,7 @@ def exception_handler(exc, context):
             tenant_id=authorized_audit_tenant(request, "invitation_attempt_context"),
         )
     if isinstance(
-        exc, (AuditUnavailableError, IntegrityError, CustomerKeyUnavailableError)
+        exc, (AuditUnavailableError, DatabaseError, CustomerKeyUnavailableError)
     ) and context["request"].method in (
         "POST",
         "PATCH",
@@ -119,6 +141,7 @@ def exception_handler(exc, context):
         (MembershipNotFoundError, 404, "not_found", "Membership not found."),
         (AuditUnavailableError, 503, "audit_unavailable", "Audit temporarily unavailable."),
         (IntegrityError, 503, "persistence_unavailable", "Persistence temporarily unavailable."),
+        (DatabaseError, 503, "persistence_unavailable", "Persistence temporarily unavailable."),
         (AuditValidationError, 400, "invalid_payload", "Invalid audit query."),
         (InvalidCredentialsError, 403, "invalid_credentials", "Invalid credentials."),
         (LoginUnavailableError, 503, "login_unavailable", "Login temporarily unavailable."),

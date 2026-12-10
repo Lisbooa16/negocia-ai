@@ -15,6 +15,8 @@ ROLE_PERMISSIONS = MappingProxyType(
                 "portfolio:read",
                 "contract:create",
                 "debt:create",
+                "debt:balance:update",
+                "debt:history:read",
                 "portfolio:create",
                 "portfolio:update",
                 "customer:list",
@@ -31,6 +33,7 @@ ROLE_PERMISSIONS = MappingProxyType(
         ),
         MembershipRole.OPERATOR: frozenset(
             {
+                "debt:history:read",
                 "creditor:list",
                 "creditor:read",
                 "customer:list",

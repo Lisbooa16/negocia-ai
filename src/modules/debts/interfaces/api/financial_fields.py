@@ -12,11 +12,15 @@ from modules.debts.domain.monetary_amount import monetary_amount
     {"type": "string", "pattern": r"^[0-9]{1,16}(\.[0-9]{1,2})?$", "example": "5000.00"}
 )
 class MonetaryField(serializers.Field):
+    def __init__(self, *, positive=True, **kwargs):
+        self.positive = positive
+        super().__init__(**kwargs)
+
     def to_internal_value(self, data):
         if not isinstance(data, str) or not re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,2})?", data):
             raise serializers.ValidationError("Decimal string required.")
         try:
-            return monetary_amount(Decimal(data), positive=True)
+            return monetary_amount(Decimal(data), positive=self.positive)
         except InvalidFinancialError:
             raise serializers.ValidationError("Invalid monetary amount.") from None
 
