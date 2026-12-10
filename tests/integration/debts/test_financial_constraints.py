@@ -70,7 +70,16 @@ def test_cross_tenant_updates(world, resource, column, expected):
 
         own = (*own[:3], create_contract(a, own[0], own[1], reference="independent"))
     if resource == "debtbalanceversion":
-        DebtBalanceVersion.objects.filter(debt_id=d1.id).update(version=2)
+        # Keep a valid V2 while avoiding the other debt's V1 uniqueness key.
+        DebtBalanceVersion.objects.filter(debt_id=d1.id).update(
+            version=2,
+            source="EXTERNAL",
+            previous_outstanding_amount="6000.00",
+            previous_status="OPEN",
+            reason_code="CREDITOR_BALANCE_UPDATE",
+            external_update_reference="cross-tenant-fixture",
+            actor_id=1,
+        )
     row = {
         "contract": own[3].id,
         "debt": d1.id,
@@ -138,7 +147,7 @@ def test_cross_creditor_and_parent_protection(world):
         ("debtbalanceversion", "outstanding_amount", "0", "balance_status_balance"),
         ("debtbalanceversion", "status", "SETTLED", "balance_status_balance"),
         ("debtbalanceversion", "currency", "USD", "balance_currency_valid"),
-        ("debtbalanceversion", "source", "EXTERNAL", "balance_source_valid"),
+        ("debtbalanceversion", "source", "INVALID", "balance_source_valid"),
         ("debtbalanceversion", "version", 0, "balance_positive_version"),
         ("debtbalanceversion", "actor_id", 0, "balance_positive_actor"),
         ("debtbalanceversion", "external_update_reference", "bad ref", "balance_reference_valid"),

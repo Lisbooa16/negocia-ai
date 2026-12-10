@@ -1,11 +1,22 @@
 from django.urls import path
 
+from .balance_views import BalanceUpdateView, BalanceVersionListView
 from .contract_views import ContractDetailView, ContractListView
 from .debt_views import DebtDetailView, DebtListView
 from .portfolio_views import PortfolioDetailView, PortfolioListView
 from .views import CustomerDetailView, CustomerListView
 
 urlpatterns = [
+    path(
+        "<str:tenant_id>/debts/<str:debt_id>/balance-updates/",
+        BalanceUpdateView.as_view(),
+        name="debt-balance-update",
+    ),
+    path(
+        "<str:tenant_id>/debts/<str:debt_id>/balance-versions/",
+        BalanceVersionListView.as_view(),
+        name="debt-balance-versions",
+    ),
     path("<str:tenant_id>/contracts/", ContractListView.as_view(), name="contract-list"),
     path(
         "<str:tenant_id>/contracts/<str:contract_id>/",
