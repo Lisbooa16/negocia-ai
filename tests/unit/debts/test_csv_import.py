@@ -245,3 +245,57 @@ def test_no_context_rejected_without_database():
 
     with pytest.raises(TenantContextRequiredError):
         ImportPortfolio(None).execute(None, uuid4(), "key", "a" * 64, "v1", ())
+
+
+@pytest.mark.parametrize("operation", ["get", "commit"])
+def test_direct_repository_requires_actor_without_services(operation):
+    from modules.debts.infrastructure.repositories.django_import_repository import (
+        DjangoImportRepository,
+    )
+    from modules.tenancy.application.tenant_context import TenantContext
+
+    context = TenantContext(uuid4())
+    with pytest.raises(ImportFailureError) as error:
+        if operation == "get":
+            DjangoImportRepository().get(context, uuid4(), uuid4())
+        else:
+            DjangoImportRepository().commit(context, uuid4(), "key", "a" * 64, "v1", ())
+    assert error.value.status == 403
+
+
+def test_upload_limits_and_interruption(settings):
+    from modules.debts.infrastructure.importers.upload import BoundedImportUploadHandler
+
+    settings.IMPORT_MAX_FILE_BYTES = 4
+    handler = BoundedImportUploadHandler()
+    with pytest.raises(ImportFailureError):
+        handler.handle_raw_input(None, {}, 65541, b"boundary")
+    handler.handle_raw_input(None, {}, 4, b"boundary")
+    handler.new_file(
+        field_name="file", file_name="test.csv", content_type="text/csv", content_length=4
+    )
+    with pytest.raises(ImportFailureError):
+        handler.receive_data_chunk(b"12345", 0)
+    assert handler.buffer.closed
+    handler.upload_interrupted()
+    handler = BoundedImportUploadHandler()
+    handler.upload_interrupted()
+
+
+@pytest.mark.parametrize("mode", ["missing_url", "redis_error"])
+def test_rate_limiter_fails_closed_without_network(settings, monkeypatch, mode):
+    from redis.exceptions import RedisError
+
+    from modules.debts.infrastructure.security.import_rate_limiter import RedisImportRateLimiter
+
+    settings.LOGIN_REDIS_URL = "" if mode == "missing_url" else "redis://unused"
+
+    def unavailable(*args, **kwargs):
+        raise RedisError("synthetic")
+
+    monkeypatch.setattr(
+        "modules.debts.infrastructure.security.import_rate_limiter.Redis.from_url", unavailable
+    )
+    with pytest.raises(ImportFailureError) as error:
+        RedisImportRateLimiter().consume_import(1, str(uuid4()))
+    assert error.value.status == 503

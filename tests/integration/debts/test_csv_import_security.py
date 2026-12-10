@@ -176,6 +176,33 @@ def test_limiter_outage_and_http_retry(imports):
     assert not ImportBatch.objects.exists()
 
 
+def test_key_revalidation_inside_financial_transaction(imports):
+    a, _, _, grouping, client = imports
+    with patch(
+        "modules.debts.infrastructure.repositories.django_import_repository.verify_key",
+        return_value=(bytes(range(32)), "v2"),
+    ):
+        assert post(client, a, grouping).status_code == 503
+    assert not ImportBatch.objects.exists() and not Customer.objects.exists()
+
+
+def test_invalid_initial_snapshot_fails_closed(imports):
+    a, _, _, grouping, client = imports
+    assert post(client, a, grouping).status_code == 201
+    with patch(
+        "modules.debts.infrastructure.repositories.django_import_repository.snapshot_entity",
+        side_effect=ValueError("synthetic"),
+    ):
+        assert post(client, a, grouping, key="again").status_code == 503
+    assert ImportBatch.objects.count() == 1
+
+
+def test_invalid_batch_identifier_is_sanitized(imports):
+    a, _, _, grouping, client = imports
+    response = client.get(url(a, grouping, "invalid-uuid"))
+    assert response.status_code == 404 and "invalid-uuid" not in str(response.data)
+
+
 @pytest.mark.parametrize(
     "change,constraint",
     [

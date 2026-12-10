@@ -103,7 +103,7 @@ Docker isolado `neg24-validation`. Bancos e portas exclusivos. Unitários sem se
 | manage.py check | Sem problemas |
 | makemigrations --check --dry-run | Nenhuma alteração pendente |
 | spectacular --validate --fail-on-warn | Aprovado; arquivo multipart binário |
-| pytest tests/unit | 615 aprovados |
+| pytest tests/unit | 620 aprovados |
 | pytest tests/integration | 923 aprovados; PostgreSQL e Redis reais |
 | Testes dedicados iniciais NEG-24 | 60 aprovados |
 | Concorrência/desempenho, incluindo cadastros individuais | 23 aprovados |
@@ -114,8 +114,8 @@ Docker isolado `neg24-validation`. Bancos e portas exclusivos. Unitários sem se
 | Migrations e inicialização CPF executadas duas vezes | Aprovadas; readiness 200 |
 | Cobertura completa e CI remoto | Em validação; atualizar antes da entrega final |
 
-Coleta atual: 1.538 testes, 144 novos sobre o baseline 1.394 (78 unitários e
-66 de integração). Os cenários cobrem preservação financeira até versão 3 e estados
+Coleta atual: 1.546 testes, 152 novos sobre o baseline 1.394 (83 unitários e
+69 de integração). Os cenários cobrem preservação financeira até versão 3 e estados
 terminais, replay por outro Manager, rollback após cada inserção, quota Redis real,
 FK/uniqueness/CHECKs, reverse/reapply sobre dados NEG-26 e concorrência com inspeção
 de locks. Os testes dedicados foram repetidos conforme ajustes de testes e medição.
@@ -152,3 +152,10 @@ IPv4. Foram substituídas por execuções finais via 127.0.0.1. Uma limpeza auto
 de banco descartável excedeu o statement_timeout de 2 s e deixou esse banco de teste
 inválido; somente o banco descartável criado para a validação foi recriado. Nenhum
 banco existente do projeto foi removido.
+
+Uma repetição adicional após o reforço do parser foi interrompida pela ausência
+dos containers locais (connection timeout), depois de a suíte de 923 integrações
+e a execução completa de 1.536 testes terem passado. Os três novos cenários de
+integração e a revisão final serão comprovados pelo CI remoto. A cobertura local
+desse snapshot anterior foi 95%; o primeiro CI Linux registrou 96% com 1.536 testes.
+Não interpretar a execução local interrompida como sucesso ou falha funcional.
