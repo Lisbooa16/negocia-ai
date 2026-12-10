@@ -97,6 +97,14 @@ state, reason/status compatibility, cancellation preservation and actual OPEN
 changes. Explicit IS NOT NULL clauses prevent PostgreSQL UNKNOWN from accepting
 missing update data. Audit migration 0008 evolves its action and result catalog.
 
+PR #15 review follow-up: debts migration 0007 strengthens balance_version_fields
+to require status OPEN for V1, matching direct domain construction as well as
+the initial() factory. It does not rewrite financial records or restrict terminal
+states on V2+. Existing invalid terminal V1 data causes migration validation to
+fail rather than being silently repaired. Regression tests reject SETTLED/zero
+and CANCELLED/zero or positive V1 snapshots and verify migration preservation of
+valid initial history with later settlement/cancellation snapshots.
+
 Version, idempotency, transition and no-op conflicts explicitly map to existing
 AuditReason.BUSINESS_RULE_VIOLATION; state/persistence failures map to
 PERSISTENCE_FAILURE. HTTP codes distinguish the business cases. Failure/denial

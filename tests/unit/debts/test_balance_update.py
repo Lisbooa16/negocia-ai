@@ -193,6 +193,17 @@ def test_invalid_snapshot(change):
         replace(snapshot, **change)
 
 
+@pytest.mark.parametrize(
+    "status,amount",
+    [(DebtStatus.SETTLED, "0"), (DebtStatus.CANCELLED, "0"), (DebtStatus.CANCELLED, "5500")],
+)
+def test_direct_initial_snapshot_rejects_terminal_states(status, amount):
+    initial = DebtBalanceVersion.initial(debt(), 42)
+    # replace invokes the constructor, without the initial() factory guard.
+    with pytest.raises(InvalidFinancialError, match="Invalid initial snapshot"):
+        replace(initial, status=status, outstanding_amount=Decimal(amount))
+
+
 def test_initial_snapshot_nulls():
     initial = DebtBalanceVersion.initial(debt(), 42)
     assert (

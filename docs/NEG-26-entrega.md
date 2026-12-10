@@ -246,3 +246,38 @@ deverá restaurar saldos pela porta de cadastro nem contornar estados terminais.
 EXTERNAL não substitui autenticação de integração. NEG-39/NEG-46 deverão compor
 os mesmos contratos de histórico, projeção, versão e auditoria. Os três jobs de
 CI, Ruff, Mypy, pre-commit e o mecanismo criptográfico de CPF permanecem intactos.
+
+## Follow-up do review do PR #15 — P3
+
+O construtor de DebtBalanceVersion agora exige explicitamente status OPEN em
+version=1, além de INITIAL_REGISTRATION e dos campos anteriores nulos. Isso fecha
+a construção direta de snapshots iniciais SETTLED/zero ou CANCELLED, mesmo sem
+passar pela factory initial(). O cadastro normal e as transições V2+ permanecem
+com seus contratos anteriores.
+
+A migration aditiva `0007_initial_balance_snapshot_open.py` reforça a constraint
+`balance_version_fields`, sem modificar migrations históricas ou reescrever dados.
+V1 inválida preexistente interrompe a validação da migration; não há reparo
+financeiro automático. Testes verificam rejeição no domínio e PostgreSQL, nome
+exato da constraint e persistência intacta após rejeição. Reverse/reapply também
+preserva V1 OPEN e snapshots V2 SETTLED/CANCELLED existentes.
+
+Arquivos alterados neste follow-up: domínio `balance_version.py`, modelos Django,
+testes `test_balance_update.py`, `test_balance_constraints.py` e
+`test_balance_migrations.py`, esta entrega e ADR-013. Criada apenas a migration
+0007. A sugestão futura sobre autorização duplicada não integra esta correção.
+
+Validações do follow-up:
+
+- `uv run pytest tests/unit tests/integration/debts --tb=short -q`: **999 testes
+  aprovados em 149,34s**, sem warnings ou skips, com PostgreSQL 17 e Redis 7.4
+  exclusivos de teste. Inclui oito regressões adicionais deste P3.
+- Django check, makemigrations --check --dry-run e OpenAPI --validate
+  --fail-on-warn: aprovados.
+- Ruff, formatação, Mypy (229 arquivos), pre-commit (incluindo a nova migration)
+  e git diff --check: aprovados.
+
+A cobertura e a execução global registradas acima correspondem à entrega
+original. Neste ajuste foram reexecutados todos os unitários e as integrações
+do módulo debts; a cobertura global não foi medida novamente. Os containers
+exclusivos foram parados ao concluir a validação.

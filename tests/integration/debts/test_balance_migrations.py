@@ -13,9 +13,35 @@ from modules.debts.infrastructure.django.models import (
 )
 from modules.tenancy.infrastructure.django.models import Creditor, Tenant
 
+from .balance_helpers import update
 from .financial_helpers import create_debt, setup
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+
+@pytest.mark.parametrize(
+    "status,amount,reason",
+    [("SETTLED", "0", "SETTLEMENT_CONFIRMED"), ("CANCELLED", None, "INVALID_DEBT")],
+)
+def test_initial_open_migration_preserves_terminal_updates(world, status, amount, reason):
+    a, _, users = world
+    resources = setup(a, users["ma"])
+    debt = create_debt(a, resources[3], resources[2], users["ma"])
+    update(a, users["ma"], debt, status=status, outstanding_amount=amount, reason_code=reason)
+    models = [Debt, DebtBalanceVersion, AuditEvent]
+    before = [list(model.objects.order_by("pk").values()) for model in models]
+    executor = MigrationExecutor(connection)
+    leaves = executor.loader.graph.leaf_nodes()
+    baseline = [("debts", "0006_remove_debtbalanceversion_balance_source_valid_and_more")]
+    try:
+        executor.migrate(baseline)
+        assert before == [list(model.objects.order_by("pk").values()) for model in models]
+        MigrationExecutor(connection).migrate(leaves)
+        assert before == [list(model.objects.order_by("pk").values()) for model in models]
+        assert DebtBalanceVersion.objects.get(debt_id=debt.id, version=1).status == "OPEN"
+        assert DebtBalanceVersion.objects.get(debt_id=debt.id, version=2).status == status
+    finally:
+        MigrationExecutor(connection).migrate(leaves)
 
 
 def test_populated_neg23_roundtrip(world):

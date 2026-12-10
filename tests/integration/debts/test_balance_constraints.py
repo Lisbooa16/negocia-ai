@@ -26,6 +26,20 @@ def snapshot(world):
 
 
 @pytest.mark.parametrize(
+    "status,amount", [("SETTLED", "0"), ("CANCELLED", "0"), ("CANCELLED", "5500")]
+)
+def test_initial_snapshot_rejects_terminal_states(snapshot, status, amount):
+    initial = DebtBalanceVersion.objects.values().get(debt_id=snapshot.debt_id, version=1)
+    with pytest.raises(IntegrityError) as caught, transaction.atomic():
+        # Both values satisfy the ordinary status/balance check: isolate V1's rule.
+        DebtBalanceVersion.objects.filter(pk=initial["id"]).update(
+            status=status, outstanding_amount=amount
+        )
+    assert caught.value.__cause__.diag.constraint_name == "balance_version_fields"
+    assert DebtBalanceVersion.objects.values().get(pk=initial["id"]) == initial
+
+
+@pytest.mark.parametrize(
     "column,value,expected",
     [
         ("previous_outstanding_amount", None, "balance_version_fields"),

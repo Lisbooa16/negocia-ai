@@ -254,6 +254,7 @@ class DebtBalanceVersion(models.Model):
             models.CheckConstraint(
                 condition=Q(
                     version=1,
+                    status="OPEN",
                     source="INITIAL_REGISTRATION",
                     previous_outstanding_amount__isnull=True,
                     previous_status__isnull=True,

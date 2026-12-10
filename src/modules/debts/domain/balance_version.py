@@ -76,13 +76,17 @@ class DebtBalanceVersion:
                 technical_reference(self.external_update_reference),
             )
         if self.version == 1:
-            if self.source != BalanceSource.INITIAL_REGISTRATION or any(
-                value is not None
-                for value in (
-                    self.previous_outstanding_amount,
-                    self.previous_status,
-                    self.reason_code,
-                    self.external_update_reference,
+            if (
+                self.status != DebtStatus.OPEN
+                or self.source != BalanceSource.INITIAL_REGISTRATION
+                or any(
+                    value is not None
+                    for value in (
+                        self.previous_outstanding_amount,
+                        self.previous_status,
+                        self.reason_code,
+                        self.external_update_reference,
+                    )
                 )
             ):
                 raise InvalidFinancialError("Invalid initial snapshot")
