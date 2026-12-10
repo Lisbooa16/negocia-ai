@@ -15,6 +15,8 @@ ROLE_PERMISSIONS = MappingProxyType(
                 "portfolio:read",
                 "contract:create",
                 "debt:create",
+                "debt:import",
+                "debt:import:read",
                 "debt:balance:update",
                 "debt:history:read",
                 "portfolio:create",

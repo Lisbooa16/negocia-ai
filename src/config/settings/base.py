@@ -3,6 +3,7 @@ from pathlib import Path
 import environ
 
 from .authentication import login_settings
+from .imports import import_settings
 from .invitations import email_settings, invitation_settings
 
 BASE_DIR = Path(__file__).resolve().parents[3]
@@ -128,3 +129,13 @@ INVITATION_ACCEPT_URL = env(
     EMAIL_TIMEOUT,
     DEFAULT_FROM_EMAIL,
 ) = email_settings(env, "django.core.mail.backends.smtp.EmailBackend")
+
+# Bounded synchronous CSV imports; settings validated at startup.
+_import_config = import_settings(env)
+IMPORT_MAX_FILE_BYTES = _import_config["IMPORT_MAX_FILE_BYTES"]
+IMPORT_MAX_ROWS = _import_config["IMPORT_MAX_ROWS"]
+IMPORT_MAX_ERRORS = _import_config["IMPORT_MAX_ERRORS"]
+IMPORT_MAX_FIELD_CHARS = _import_config["IMPORT_MAX_FIELD_CHARS"]
+IMPORT_RATE_LIMIT_ACTOR = _import_config["IMPORT_RATE_LIMIT_ACTOR"]
+IMPORT_RATE_LIMIT_TENANT = _import_config["IMPORT_RATE_LIMIT_TENANT"]
+IMPORT_RATE_LIMIT_WINDOW_SECONDS = _import_config["IMPORT_RATE_LIMIT_WINDOW_SECONDS"]

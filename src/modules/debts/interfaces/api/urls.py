@@ -3,10 +3,21 @@ from django.urls import path
 from .balance_views import BalanceUpdateView, BalanceVersionListView
 from .contract_views import ContractDetailView, ContractListView
 from .debt_views import DebtDetailView, DebtListView
+from .import_views import ImportDetailView, ImportView
 from .portfolio_views import PortfolioDetailView, PortfolioListView
 from .views import CustomerDetailView, CustomerListView
 
 urlpatterns = [
+    path(
+        "<str:tenant_id>/portfolios/<str:portfolio_id>/imports/",
+        ImportView.as_view(),
+        name="portfolio-import",
+    ),
+    path(
+        "<str:tenant_id>/portfolios/<str:portfolio_id>/imports/<str:batch_id>/",
+        ImportDetailView.as_view(),
+        name="portfolio-import-detail",
+    ),
     path(
         "<str:tenant_id>/debts/<str:debt_id>/balance-updates/",
         BalanceUpdateView.as_view(),

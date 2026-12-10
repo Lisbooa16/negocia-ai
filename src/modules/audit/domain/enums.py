@@ -8,6 +8,7 @@ class AuditOutcome(StrEnum):
 
 
 class AuditAction(StrEnum):
+    IMPORT_COMPLETE = "import.complete"
     DEBT_BALANCE_UPDATE = "debt.balance.update"
     CONTRACT_CREATE = "contract.create"
     DEBT_CREATE = "debt.create"
@@ -51,6 +52,7 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    IMPORT = "IMPORT"
     CONTRACT = "CONTRACT"
     DEBT = "DEBT"
     PORTFOLIO = "PORTFOLIO"
@@ -73,12 +75,22 @@ def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason
                 and reason == AuditReason.DELIVERY_UNAVAILABLE
             )
             or (
-                action in (AuditAction.INVITATION_CREATE, AuditAction.INVITATION_ACCEPT)
+                action
+                in (
+                    AuditAction.INVITATION_CREATE,
+                    AuditAction.INVITATION_ACCEPT,
+                    AuditAction.IMPORT_COMPLETE,
+                )
                 and reason == AuditReason.RATE_LIMITER_UNAVAILABLE
             )
         )
     if (
-        action in (AuditAction.INVITATION_CREATE, AuditAction.INVITATION_ACCEPT)
+        action
+        in (
+            AuditAction.INVITATION_CREATE,
+            AuditAction.INVITATION_ACCEPT,
+            AuditAction.IMPORT_COMPLETE,
+        )
         and reason == AuditReason.RATE_LIMITED
     ):
         return True
