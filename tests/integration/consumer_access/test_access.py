@@ -73,7 +73,7 @@ def test_independent_cookie_exchange_replay_and_digest(world, consumer_client):
     replay = consumer_client.post(BASE + "auth/exchange/", {"token": token}, format="json")
     assert replay.status_code == 403 and replay.json() == {"code": "invalid_credentials"}
     assert ConsumerSession.objects.count() == 1
-    event = AuditEvent.objects.get(action="consumer.grant.consume")
+    event = AuditEvent.objects.get(action="consumer.grant.consume", outcome="SUCCESS")
     assert event.actor_kind == "CONSUMER" and event.actor_id is None and event.actor_verified
     assert event.consumer_actor_id == a1.id and event.consumer_session_id == session.id
     assert event.target_type == "CONSUMER_GRANT" and event.target_id == grant.id
@@ -107,13 +107,17 @@ def test_invalid_exchange_states_are_equivalent(world, consumer_client, state):
 
 
 @pytest.mark.parametrize("path", ["auth/exchange/", "auth/logout/"])
-def test_csrf_precedes_quota(world, consumer_client, monkeypatch, path):
+@pytest.mark.parametrize("csrf", ["missing", "invalid"])
+def test_csrf_precedes_quota(world, consumer_client, monkeypatch, path, csrf):
     calls = []
     monkeypatch.setattr(
         "modules.consumer_access.interfaces.api.views.RedisConsumerRateLimiter.consume",
         lambda *args, **kw: calls.append(1),
     )
     client = APIClient(enforce_csrf_checks=True)
+    if csrf == "invalid":
+        client.get(BASE + "auth/csrf/")
+        client.credentials(HTTP_X_CSRFTOKEN="a" * 64)
     response = client.post(BASE + path, {"token": "arbitrary"}, format="json")
     assert response.status_code == 403 and response.json() == {"code": "csrf_failed"}
     assert calls == []
@@ -290,7 +294,10 @@ def test_isolation_visibility_allowlist_and_audit(world, consumer_client):
     assert not AuditEvent.objects.filter(action="consumer.debt.read", outcome="SUCCESS").exists()
     own = consumer_client.get(BASE + f"debts/{visible[0].id}/")
     assert own.status_code == 200
-    assert AuditEvent.objects.get(action="consumer.debt.read").target_id == visible[0].id
+    assert (
+        AuditEvent.objects.get(action="consumer.debt.read", outcome="SUCCESS").target_id
+        == visible[0].id
+    )
 
 
 def test_read_audit_outage_hides_financial_data(world, consumer_client, monkeypatch):

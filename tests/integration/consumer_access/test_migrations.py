@@ -66,3 +66,27 @@ def test_populated_neg24_upgrade_preserves_data_and_backfills_actor_types(world)
         MigrationExecutor(connection).migrate(leaves)
     finally:
         MigrationExecutor(connection).migrate(leaves)
+
+
+def test_review_audit_migration_preserves_existing_events(world):
+    leaves = MigrationExecutor(connection).loader.graph.leaf_nodes()
+    baseline = [("audit", "0010_remove_auditevent_audit_valid_actor_and_more")]
+    try:
+        MigrationExecutor(connection).migrate(baseline)
+        user = User.objects.create_user(uuid4().hex)
+        record("auth.login", actor_id=user.id)
+        before = list(AuditEvent.objects.order_by("id").values())
+        MigrationExecutor(connection).migrate(leaves)
+        assert list(AuditEvent.objects.order_by("id").values()) == before
+        record("consumer.grant.consume", result="rate_limiter_unavailable")
+        event = AuditEvent.objects.get(action="consumer.grant.consume")
+        assert event.outcome == "FAILURE" and event.reason_code == "RATE_LIMITER_UNAVAILABLE"
+        assert event.target_id is event.target_type is None
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT convalidated FROM pg_constraint WHERE conname='audit_valid_result'"
+                )
+                assert cursor.fetchone() == (True,)
+    finally:
+        MigrationExecutor(connection).migrate(leaves)

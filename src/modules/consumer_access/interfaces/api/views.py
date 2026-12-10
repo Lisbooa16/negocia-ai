@@ -1,3 +1,5 @@
+from io import BytesIO
+
 from django.conf import settings
 from django.db import DatabaseError
 from django.http import HttpResponse
@@ -58,19 +60,17 @@ DESCRIPTION = (
 
 
 class ConsumerView(APIView):
+    audit_action = "consumer.access.request"
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()
     permission_classes: tuple[type[BasePermission], ...] = (AllowAny,)
     parser_classes = (JSONParser,)
 
     def initial(self, request, *args, **kwargs):
-        super().initial(request, *args, **kwargs)
         if not settings.CONSUMER_ACCESS_ENABLED:
             raise ConsumerAccessError("consumer_access_unavailable", 503)
         if request.method == "POST":
-            check = CSRFCheck(lambda req: HttpResponse())
-            check.process_request(request)
-            if check.process_view(request, lambda req: HttpResponse(), (), {}):
-                raise ConsumerAccessError("csrf_failed", 403)
+            # CSRF can access request.POST. Bound and rewind the raw Django stream
+            # before either CSRF or DRF can parse it, including unsupported media types.
             length = request.META.get("CONTENT_LENGTH", "0") or "0"
             if not str(length).isdigit() or int(length) > 1024:
                 raise ConsumerAccessError("request_too_large", 413)
@@ -78,12 +78,16 @@ class ConsumerView(APIView):
             request._request._body = request._request.read(1025)
             if len(request._request._body) > 1024:
                 raise ConsumerAccessError("request_too_large", 413)
-            from io import BytesIO
-
             request._request._stream = BytesIO(request._request._body)
+            check = CSRFCheck(lambda req: HttpResponse())
+            check.process_request(request._request)
+            if check.process_view(request._request, lambda req: HttpResponse(), (), {}):
+                raise ConsumerAccessError("csrf_failed", 403)
+        super().initial(request, *args, **kwargs)
 
     def handle_exception(self, exc):
-        if isinstance(exc, (AuditUnavailableError, DatabaseError)):
+        persistence_failure = isinstance(exc, (AuditUnavailableError, DatabaseError))
+        if persistence_failure:
             exc = ConsumerAccessError("consumer_access_unavailable", 503)
         if isinstance(exc, ParseError):
             exc = ConsumerAccessError("invalid_request", 400)
@@ -91,20 +95,39 @@ class ConsumerView(APIView):
             # Keep framework failures out of the administrative identity error handler.
             exc = ConsumerAccessError("request_rejected", exc.status_code)
         if isinstance(exc, ConsumerAccessError):
+            result = {
+                "csrf_failed": "csrf",
+                "invalid_credentials": "invalid_credentials",
+                "rate_limited": "limited",
+                "rate_limiter_unavailable": "rate_limiter_unavailable",
+                "consumer_access_unavailable": "unavailable",
+                "financial_state_unavailable": "persistence_failure",
+                "not_found": "scope",
+            }.get(exc.code, "persistence_failure" if exc.status == 503 else "rejected")
+            if self.audit_action == "consumer.grant.consume" and exc.code == "invalid_request":
+                result = "invalid_credentials"
+            if persistence_failure:
+                result = "persistence_failure"
+            if (
+                exc.code == "invalid_credentials"
+                and self.audit_action in {"consumer.debt.list", "consumer.debt.read"}
+                and not self.request.COOKIES.get(settings.CONSUMER_COOKIE_NAME)
+            ):
+                result = "anonymous"
             # No tenant or target is inferred from an untrusted submitted identifier.
             context = getattr(self.request, "consumer_context", None)
             if context is not None:
                 p = context.principal
                 record(
-                    "access.denied",
-                    result="scope",
+                    self.audit_action,
+                    result=result,
                     actor_kind=AuditActorKind.CONSUMER,
                     consumer_actor_id=p.customer_id,
                     consumer_session_id=p.session_id,
                     tenant_id=p.tenant_id,
                 )
             else:
-                record("access.denied", result="anonymous")
+                record(self.audit_action, result=result)
             response = Response({"code": exc.code}, status=exc.status)
             if exc.retry:
                 response["Retry-After"] = str(exc.retry)
@@ -139,6 +162,8 @@ class CsrfView(ConsumerView):
 
 
 class ExchangeView(ConsumerView):
+    audit_action = "consumer.grant.consume"
+
     @extend_schema(
         request=ExchangeRequest,
         responses={200: ExchangeResponse, **ERRORS},
@@ -169,6 +194,8 @@ class ExchangeView(ConsumerView):
 
 
 class LogoutView(ConsumerView):
+    audit_action = "consumer.session.logout"
+
     @extend_schema(
         request=None,
         responses={204: None, **ERRORS},
@@ -195,6 +222,7 @@ class LogoutView(ConsumerView):
 
 
 class DebtListView(ConsumerView):
+    audit_action = "consumer.debt.list"
     authentication_classes = (ConsumerSessionAuthentication,)
     permission_classes = (ConsumerPermission,)
 
@@ -218,6 +246,7 @@ class DebtListView(ConsumerView):
 
 
 class DebtDetailView(ConsumerView):
+    audit_action = "consumer.debt.read"
     authentication_classes = (ConsumerSessionAuthentication,)
     permission_classes = (ConsumerPermission,)
 

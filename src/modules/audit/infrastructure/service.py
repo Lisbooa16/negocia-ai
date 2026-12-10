@@ -51,6 +51,7 @@ def record(
         "scope": AuditReason.RESOURCE_NOT_FOUND_OR_OUT_OF_SCOPE,
         "csrf": AuditReason.CSRF_REJECTED,
         "anonymous": AuditReason.NOT_AUTHENTICATED,
+        "invalid_credentials": AuditReason.INVALID_CREDENTIALS,
         "duplicate": AuditReason.DUPLICATE_RESOURCE,
         "persistence_failure": AuditReason.PERSISTENCE_FAILURE,
         "delivery_unavailable": AuditReason.DELIVERY_UNAVAILABLE,
@@ -95,6 +96,10 @@ def record(
             else None
         )
     )
+    # A catalog mapping does not establish a resource identity. Targetless events
+    # (including best-effort denials/failures) must keep BOTH target fields null.
+    if resource_id is None:
+        target = None
     event = AuditEvent(
         uuid4(),
         datetime.now(UTC),

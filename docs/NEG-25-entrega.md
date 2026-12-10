@@ -156,7 +156,7 @@ de quotas; isolamento A1/A2/B1; visibilidade; projeção vigente e divergente;
 allowlist; paginação SQL; Redis real, atomicidade, TTL, quotas e outages;
 constraints SQL/ORM; upgrade populado e backfill; concorrência real com locks.
 
-## 17. Validações reais
+## 17. Validações reais da entrega inicial, antes do review
 
 O CI do baseline foi confirmado: [Backend CI #45](https://github.com/Lisbooa16/negocia-ai/actions/runs/48641988990),
 com Fast quality checks, Backend Validation e Docker Smoke Test aprovados.
@@ -230,3 +230,51 @@ identidade e entrega. Esta entrega não implementa portal, negociação, pricing
 policy engine, acordos ou pagamentos. O encerramento técnico da Sprint 3 depende
 também das validações finais e revisão/merge; nenhuma mudança de status no Jira,
 declaração de piloto pronto ou merge automático foi realizada.
+
+## Correções do Code Review — PR #17
+
+Os dois apontamentos P2 foram tratados na mesma branch, sem merge:
+
+1. Limite de body antes de CSRF/DRF: Content-Length é validado antes de qualquer
+   parsing, e o stream original é lido com limite de 1025 bytes para rejeitar
+   corpos acima de 1024. O stream aceito é rebobinado; CSRF recebe o HttpRequest
+   Django original. CSRF continua antes de Redis/quota e do caso de uso. Há
+   regressões para JSON, formulário, multipart e texto, com tamanho declarado,
+   ausente e incorreto, comprovando que parser, CSRF e quota não são chamados
+   para corpos excedentes.
+2. Auditoria por operação e causa: CSRF_REJECTED, INVALID_CREDENTIALS,
+   RATE_LIMITED e RESOURCE_NOT_FOUND_OR_OUT_OF_SCOPE são negações distintas;
+   indisponibilidade de Redis usa FAILURE/RATE_LIMITER_UNAVAILABLE, enquanto
+   inconsistência financeira, banco e auditoria obrigatória usam
+   FAILURE/PERSISTENCE_FAILURE. A identidade é somente a comprovada na sessão;
+   não há inferência de tenant ou target a partir de UUID externo. O catálogo
+   inclui consumer.access.request para bootstrap. Sem resource_id, target_type
+   e target_id ficam ambos nulos. Migration audit 0011 aditiva mantém registros
+   anteriores e valida as novas combinações no PostgreSQL, preservando as regras
+   administrativas.
+
+Regressões verificam os motivos persistidos e seus outcomes, ausência de sucesso
+falso/dados financeiros em falhas, constraints SQL e upgrade populado. Os testes
+CSRF cobrem ausência e token incorreto sem consumir quota. Acesso público segue
+desabilitado; identidade/entrega real e demais dependências do piloto permanecem.
+
+Revalidação local deste review com PostgreSQL 17.12 e Redis 7.4.12 reais:
+
+| Verificação | Resultado |
+| --- | --- |
+| Unitários sem serviços | 717 aprovados |
+| Integração focada no consumidor | 140 aprovados |
+| Suíte completa com cobertura de branches | 1794 aprovados, sem skips, em 677,99s |
+| Cobertura global | 96%; 5254 statements, 167 não executados, 926 branches, 62 parciais |
+| Novas regressões do review | 85: 44 unitários e 41 integrações |
+| uv sync --locked | Aprovado |
+| Django check e makemigrations --check --dry-run | Aprovados, sem migrations pendentes |
+| spectacular --validate --fail-on-warn | Aprovado, sem warnings |
+| Ruff, format e pre-commit --all-files | Aprovados |
+| Mypy | 281 arquivos sem erros |
+
+A suíte completa contém 717 unitários e 1077 integrações. A migration audit 0011
+foi exercitada em banco vazio e em upgrade populado; os testes verificam o CHECK
+audit_valid_result validado e SQLSTATE 23514 para combinações inválidas. Os três
+jobs permanecem preservados; a execução do commit corrente está disponível nos
+[checks do PR #17](https://github.com/Lisbooa16/negocia-ai/pull/17/checks).

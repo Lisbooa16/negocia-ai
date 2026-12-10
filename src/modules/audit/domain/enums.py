@@ -16,6 +16,7 @@ class AuditActorKind(StrEnum):
 
 
 class AuditAction(StrEnum):
+    CONSUMER_ACCESS_REQUEST = "consumer.access.request"
     CONSUMER_VERIFICATION_CONFIRM = "consumer.verification.confirm"
     CONSUMER_VERIFICATION_REVOKE = "consumer.verification.revoke"
     CONSUMER_GRANT_ISSUE = "consumer.grant.issue"
@@ -83,6 +84,44 @@ class AuditTargetType(StrEnum):
 
 
 def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason | None) -> bool:
+    consumer_actions = {
+        AuditAction.CONSUMER_ACCESS_REQUEST,
+        AuditAction.CONSUMER_VERIFICATION_CONFIRM,
+        AuditAction.CONSUMER_VERIFICATION_REVOKE,
+        AuditAction.CONSUMER_GRANT_ISSUE,
+        AuditAction.CONSUMER_GRANT_CONSUME,
+        AuditAction.CONSUMER_GRANT_REVOKE,
+        AuditAction.CONSUMER_SESSION_LOGOUT,
+        AuditAction.CONSUMER_DEBT_LIST,
+        AuditAction.CONSUMER_DEBT_READ,
+    }
+    if action in consumer_actions:
+        return (
+            (outcome == AuditOutcome.SUCCESS and reason is None)
+            or (
+                outcome == AuditOutcome.DENIED
+                and reason
+                in {
+                    AuditReason.CSRF_REJECTED,
+                    AuditReason.INVALID_CREDENTIALS,
+                    AuditReason.NOT_AUTHENTICATED,
+                    AuditReason.RATE_LIMITED,
+                    AuditReason.RESOURCE_NOT_FOUND_OR_OUT_OF_SCOPE,
+                    AuditReason.INVALID_CONTEXT,
+                    AuditReason.BUSINESS_RULE_VIOLATION,
+                    AuditReason.DUPLICATE_RESOURCE,
+                }
+            )
+            or (
+                outcome == AuditOutcome.FAILURE
+                and reason
+                in {
+                    AuditReason.PERSISTENCE_FAILURE,
+                    AuditReason.AUTHENTICATION_UNAVAILABLE,
+                    AuditReason.RATE_LIMITER_UNAVAILABLE,
+                }
+            )
+        )
     if outcome == AuditOutcome.SUCCESS:
         return reason is None and action != AuditAction.ACCESS_DENIED
     if outcome == AuditOutcome.FAILURE:

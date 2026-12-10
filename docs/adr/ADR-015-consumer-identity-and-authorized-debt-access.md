@@ -113,6 +113,13 @@ default. Deletion uses the same name, path and host scope. Session credentials a
 never returned in JSON. Staff and consumer cookies coexist.
 
 JSON bodies are limited to 1024 bytes by Content-Length and bounded stream reads;
+this check now precedes DRF authentication/permissions and the explicit CSRF check.
+Read at most 1025 bytes from the raw Django stream, reject excess with 413, and
+rewind accepted bytes before CSRF. CSRF receives the original Django HttpRequest,
+so its POST lookup cannot invoke DRF's parser. Unsupported/form/multipart media
+types and absent/inaccurate Content-Length are bounded too. An oversized request
+returns 413 even without valid CSRF; accepted-size requests still validate CSRF
+before consuming any business quota.
 grant token length and format are independently checked. Deployment ingress must
 also cap consumer POST request bodies at 1024 bytes to bound allocation before Django.
 Only the token field is allowed in exchange; context filters are rejected on reads.
@@ -181,6 +188,15 @@ Confirmation, issuance, consumption, operational revocation and financial reads 
 mandatory audit. Successful reads cannot release data before audit commit. List
 targets use the authenticated session; detail uses only a visible authorized debt.
 Denied requests audit best effort with proven context only, never an external target.
+Events use the attempted consumer operation, with consumer.access.request for
+bootstrap/general requests. CSRF, invalid credentials, rate exhaustion and out-of-scope
+reads are DENIED with their distinct reasons. Redis unavailability is FAILURE /
+RATE_LIMITER_UNAVAILABLE; financial inconsistency and database/mandatory-audit errors
+are FAILURE / PERSISTENCE_FAILURE. Missing external configuration uses FAILURE /
+AUTHENTICATION_UNAVAILABLE. The new audit migration updates the database catalog
+without changing historical events or administrative result combinations. When no
+authorized resource ID is available, both target_type and target_id remain null,
+including mandatory targetless events and best-effort operational failures.
 The service explicitly maps consumer actions to target types, rather than inferring
 from the consumer prefix. Metadata contains no tokens, digests, CPF, amounts, payload,
 contract reference or evidence. Administrative audit RBAC remains intact and exposes
