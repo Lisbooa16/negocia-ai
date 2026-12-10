@@ -1,0 +1,4 @@
+cpf,full_name,contract_reference,debt_reference,original_amount,outstanding_amount,due_date
+00000000191,Consumidor Sintetico A,contract-001,debt-001,5000.00,5500.00,2026-08-10
+00000000191,Consumidor Sintetico A,contract-001,debt-002,2000.00,2200.00,2026-09-10
+00000000272,Consumidor Sintetico B,contract-002,debt-003,1500.00,1500.00,2026-10-10

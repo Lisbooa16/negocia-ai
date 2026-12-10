@@ -78,3 +78,17 @@ def create(tenant, actor=None, name="Consumidor Exemplo", cpf=CPF_DIGITS):
 
 def url(tenant, row=None):
     return f"/api/v1/tenants/{tenant.id}/customers/" + (f"{row.id}/" if row else "")
+
+
+@pytest.fixture
+def imports(world, client_for):
+    from unittest.mock import patch
+
+    from .portfolio_helpers import create as portfolio
+    from .portfolio_helpers import creditor
+
+    a, b, users = world
+    parent = creditor(a)
+    grouping = portfolio(a, parent, users["ma"])
+    with patch("modules.debts.interfaces.api.import_views.RedisImportRateLimiter.consume_import"):
+        yield a, b, users, grouping, client_for(users["ma"])

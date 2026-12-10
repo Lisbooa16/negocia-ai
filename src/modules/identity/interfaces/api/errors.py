@@ -1,3 +1,5 @@
+from dataclasses import asdict
+
 from django.db import DatabaseError, IntegrityError
 from django.http import JsonResponse
 from rest_framework.response import Response
@@ -22,6 +24,7 @@ from modules.debts.domain.exceptions import (
     InvalidPortfolioError,
     PortfolioNotFoundError,
 )
+from modules.debts.domain.import_errors import ImportFailureError, InvalidImportError
 from modules.identity.domain.exceptions import (
     AccessDeniedError,
     InvalidCredentialsError,
@@ -53,20 +56,52 @@ def authorized_audit_tenant(request, attribute="authorized_tenant_context"):
     selected = getattr(request, attribute, None)
     if (
         isinstance(selected, TenantContext)
-        and request.user.is_authenticated
-        and selected.actor_id == request.user.pk
+        and request._request.user.is_authenticated
+        and selected.actor_id == request._request.user.pk
     ):
         return selected.tenant_id
     return None
 
 
 def exception_handler(exc, context):
+    if isinstance(exc, (InvalidImportError, ImportFailureError)):
+        request = context["request"]
+        user = request._request.user
+        selected = getattr(request, "authorized_tenant_context", None)
+        status = 400 if isinstance(exc, InvalidImportError) else exc.status
+        security_event(
+            "import.complete",
+            actor_id=user.pk if user.is_authenticated else None,
+            tenant_id=selected.tenant_id if isinstance(selected, TenantContext) else None,
+            result="limited"
+            if status == 429
+            else (
+                "rate_limiter_unavailable"
+                if isinstance(exc, ImportFailureError) and exc.code == "import_limiter_unavailable"
+                else "persistence_failure"
+                if status == 503
+                else "rejected"
+            ),
+        )
+        data: dict[str, object] = {
+            "code": "invalid_import" if isinstance(exc, InvalidImportError) else exc.code,
+            "detail": "Import rejected.",
+        }
+        if isinstance(exc, InvalidImportError):
+            data.update(errors=[asdict(error) for error in exc.errors], truncated=exc.truncated)
+        headers = (
+            {"Retry-After": str(exc.retry_after)}
+            if isinstance(exc, ImportFailureError) and exc.retry_after
+            else {}
+        )
+        return Response(data, status=status, headers=headers)
+
     if isinstance(exc, (BalanceConflictError, FinancialStateUnavailableError)):
         request = context["request"]
         unavailable = isinstance(exc, FinancialStateUnavailableError)
         security_event(
             getattr(request, "audit_action", "access.denied"),
-            actor_id=request.user.pk if request.user.is_authenticated else None,
+            actor_id=request._request.user.pk if request._request.user.is_authenticated else None,
             tenant_id=authorized_audit_tenant(request),
             result="persistence_failure" if unavailable else "rejected",
         )
@@ -85,7 +120,7 @@ def exception_handler(exc, context):
         request = context["request"]
         security_event(
             request.audit_action,
-            actor_id=request.user.pk if request.user.is_authenticated else None,
+            actor_id=request._request.user.pk if request._request.user.is_authenticated else None,
             result="limited"
             if isinstance(exc, InvitationLimitedError)
             else "rate_limiter_unavailable",
@@ -101,12 +136,14 @@ def exception_handler(exc, context):
         action = getattr(request, "audit_action", "access.denied")
         security_event(
             action,
-            actor_id=request.user.pk if request.user.is_authenticated else None,
+            actor_id=request._request.user.pk if request._request.user.is_authenticated else None,
             result="persistence_failure",
             tenant_id=authorized_audit_tenant(request),
         )
     if isinstance(exc, AccessDeniedError):
-        security_event("access.denied", actor_id=context["request"].user.pk, result=exc.reason)
+        security_event(
+            "access.denied", actor_id=context["request"]._request.user.pk, result=exc.reason
+        )
         return Response({"code": "permission_denied", "detail": "Permission denied."}, status=403)
     mapping = (
         (ContractNotFoundError, 404, "not_found", "Contract not found."),
@@ -167,13 +204,15 @@ def exception_handler(exc, context):
             ):
                 security_event(
                     "access.denied",
-                    actor_id=context["request"].user.pk,
+                    actor_id=context["request"]._request.user.pk,
                     result="scope",
                     tenant_id=authorized_audit_tenant(context["request"]),
                 )
             if isinstance(exc, (TenantNotFoundError, TenantSuspendedError)):
                 security_event(
-                    "access.denied", actor_id=context["request"].user.pk, result="membership"
+                    "access.denied",
+                    actor_id=context["request"]._request.user.pk,
+                    result="membership",
                 )
             if isinstance(
                 exc,
@@ -194,7 +233,7 @@ def exception_handler(exc, context):
                 action = getattr(context["request"], "audit_action", "access.denied")
                 security_event(
                     action,
-                    actor_id=context["request"].user.pk,
+                    actor_id=context["request"]._request.user.pk,
                     result="duplicate"
                     if isinstance(
                         exc,
@@ -217,7 +256,9 @@ def exception_handler(exc, context):
                 request = context["request"]
                 security_event(
                     request.audit_action,
-                    actor_id=request.user.pk if request.user.is_authenticated else None,
+                    actor_id=request._request.user.pk
+                    if request._request.user.is_authenticated
+                    else None,
                     result="rejected",
                     tenant_id=authorized_audit_tenant(request),
                 )
@@ -226,9 +267,21 @@ def exception_handler(exc, context):
             )
             return Response({"code": code, "detail": detail}, status=status, headers=headers)
     response = drf_exception_handler(exc, context)
+    if (
+        response is not None
+        and response.status_code in (400, 415)
+        and getattr(context["request"], "audit_action", None) == "import.complete"
+    ):
+        request = context["request"]
+        security_event(
+            "import.complete",
+            actor_id=request._request.user.pk if request._request.user.is_authenticated else None,
+            tenant_id=authorized_audit_tenant(request),
+            result="rejected",
+        )
     if response is not None and response.status_code == 403:
         request = context["request"]
-        actor = request.user.pk if request.user.is_authenticated else None
+        actor = request._request.user.pk if request._request.user.is_authenticated else None
         security_event(
             "access.denied",
             actor_id=actor,

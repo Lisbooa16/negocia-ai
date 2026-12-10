@@ -350,3 +350,73 @@ class DebtBalanceVersion(models.Model):
                 name="balance_status_balance",
             ),
         ]
+
+
+class ImportBatch(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    tenant = models.ForeignKey("tenancy.Tenant", on_delete=models.PROTECT)
+    creditor = models.ForeignKey("tenancy.Creditor", on_delete=models.PROTECT)
+    portfolio = models.ForeignKey("debts.Portfolio", on_delete=models.PROTECT)
+    idempotency_key = models.CharField(max_length=100, editable=False)
+    content_fingerprint = models.CharField(max_length=64, editable=False)
+    fingerprint_key_version = models.CharField(max_length=32, editable=False)
+    schema_version = models.CharField(max_length=2, default="v1", editable=False)
+    status = models.CharField(max_length=9, default="COMPLETED", editable=False)
+    actor_id = models.PositiveBigIntegerField(editable=False)
+    created_at = models.DateTimeField(editable=False)
+    completed_at = models.DateTimeField(editable=False)
+    total_rows = models.PositiveIntegerField(editable=False)
+    customers_created = models.PositiveIntegerField(editable=False)
+    customers_reused = models.PositiveIntegerField(editable=False)
+    contracts_created = models.PositiveIntegerField(editable=False)
+    contracts_reused = models.PositiveIntegerField(editable=False)
+    debts_created = models.PositiveIntegerField(editable=False)
+    debts_skipped = models.PositiveIntegerField(editable=False)
+
+    class Meta:
+        constraints: ClassVar = [
+            models.UniqueConstraint(
+                fields=["tenant", "portfolio", "idempotency_key"],
+                name="import_portfolio_key_unique",
+            ),
+            models.CheckConstraint(
+                condition=Q(content_fingerprint__regex=r"^[0-9a-f]{64}$"),
+                name="import_fingerprint_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(fingerprint_key_version__regex=r"^[A-Za-z0-9_-]{1,32}$"),
+                name="import_key_version_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(idempotency_key__regex=r"^[a-z0-9][a-z0-9._-]{0,99}$"),
+                name="import_idempotency_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(schema_version="v1", status="COMPLETED"),
+                name="import_schema_status_valid",
+            ),
+            models.CheckConstraint(condition=Q(actor_id__gt=0), name="import_actor_positive"),
+            models.CheckConstraint(
+                condition=Q(total_rows__gt=0)
+                & Q(total_rows=F("debts_created") + F("debts_skipped")),
+                name="import_debt_counts_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    customers_created__gte=0,
+                    customers_reused__gte=0,
+                    contracts_created__gte=0,
+                    contracts_reused__gte=0,
+                    debts_created__gte=0,
+                    debts_skipped__gte=0,
+                )
+                & Q(total_rows__gte=F("customers_created") + F("customers_reused"))
+                & Q(total_rows__gte=F("contracts_created") + F("contracts_reused"))
+                & (Q(customers_created__gt=0) | Q(customers_reused__gt=0))
+                & (Q(contracts_created__gt=0) | Q(contracts_reused__gt=0)),
+                name="import_counts_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(completed_at__gte=F("created_at")), name="import_timestamp_order"
+            ),
+        ]

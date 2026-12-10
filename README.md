@@ -1,5 +1,76 @@
 # Negocia AI
 
+## Importação atômica CSV — NEG-24
+
+Managers autenticados importam carteiras com sessão e CSRF:
+
+```sh
+curl -b cookies.txt -H 'X-CSRFToken: <token>' -H 'Idempotency-Key: import-2026-001' \
+  -F 'file=@docs/examples/portfolio-import-v1.csv' \
+  https://localhost/api/v1/tenants/<tenant_id>/portfolios/<portfolio_id>/imports/
+```
+
+Consultar resumo: `GET /api/v1/tenants/{tenant_id}/portfolios/{portfolio_id}/imports/{batch_id}/`.
+`debt:import` e `debt:import:read` são exclusivas de Manager; Operator não importa
+nem consulta relatórios. A importação compõe criação de consumidores, contratos e
+dívidas. Sem bypass de staff/superuser. Respostas são private/no-store com
+X-Correlation-ID. O relatório contém apenas UUID, status COMPLETED, schema v1,
+contadores e timestamps; nenhum CPF, nome, valor, chave ou arquivo original.
+
+CSV UTF-8 (BOM opcional), vírgula, LF/CRLF, aspas convencionais e cabeçalho exato:
+
+```csv
+cpf,full_name,contract_reference,debt_reference,original_amount,outstanding_amount,due_date
+```
+
+Todos os campos obrigatórios. BRL implícito; valores positivos com ponto e até duas
+casas; datas YYYY-MM-DD. [Exemplo sintético](docs/examples/portfolio-import-v1.csv).
+Rejeita fórmulas (=,+,-,@ após espaços), controles, quebras internas, linhas vazias,
+cabeçalhos/colunas divergentes, CPF inválido e duplicidade de dívida no arquivo.
+
+| Variável | Padrão | Máximo permitido |
+| --- | --- | --- |
+| IMPORT_MAX_FILE_BYTES | 2097152 | 2097152 |
+| IMPORT_MAX_ROWS | 1000 | 1000 |
+| IMPORT_MAX_ERRORS | 100 | 100 |
+| IMPORT_MAX_FIELD_CHARS | 1024 | 1024 |
+| IMPORT_RATE_LIMIT_ACTOR | 10 | 1000 |
+| IMPORT_RATE_LIMIT_TENANT | 30 | 10000 |
+| IMPORT_RATE_LIMIT_WINDOW_SECONDS | 3600 | 86400 |
+
+Todas devem ser positivas. Redis usa a configuração existente LOGIN_REDIS_URL
+(derivada de REDIS_URL; TEST_REDIS_URL nos testes), com namespace próprio, quotas
+atômicas por ator e tenant e TTL; replays também consomem tentativas. Indisponível:
+503. Quota excedida: 429 e Retry-After. Upload limitado em memória por handler
+exclusivo; proxy de produção deve limitar corpo multipart a limite do arquivo +
+65536 bytes (2162688 por padrão). Não há armazenamento persistente do CSV.
+
+Qualquer erro reverte o lote inteiro, inclusive eventos de sucesso. Erros 400
+retornam `invalid_import`, lista limitada de `{line,field,code}` e `truncated`, sem
+conteúdo submetido. Linha 1 é cabeçalho. Bytes excedidos: 413; conflito: 409;
+recurso externo/inexistente: 404; autorização/CSRF: 403; dependências: 503.
+
+Mesma chave normalizada e mesmos bytes retornam 200/replayed=true e o mesmo batch;
+novo lote retorna 201. Conteúdo válido diferente sob a mesma chave retorna 409.
+CSV malformado tem precedência sobre replay/conflito. Falhas não consomem a chave.
+BOM ou newline diferente muda o HMAC. Nova chave continua deduplicando pelo domínio.
+O HMAC separa domínio de CPF/âncora e inclui tenant/carteira/versão/bytes exatos;
+usa a chave CPF já verificada, nunca SECRET_KEY. Rotação futura deverá considerar
+identidades e replays antigos. Inicialize a âncora explicitamente antes de importar.
+
+Consumidores existentes preservam nomes e timestamps; nomes conflitantes no próprio
+arquivo são rejeitados. Contratos preservam consumidor e credor. Dívidas existentes
+são comparadas ao snapshot inicial V1, preservando saldo atual, versão, vencimento,
+carteira e estados terminais. Reimportar nunca restaura saldo nem cria versões.
+Ausência/inconsistência de V1: 503, sem reparo automático.
+
+A transação serializa escritas por tenant e mantém auditoria por criação mais resumo.
+Isso tem custo proporcional ao lote e pode bloquear outras escritas do mesmo tenant.
+Lotes maiores exigirão estudo de fila, storage temporário controlado e processamento
+assíncrono. Consulte [ADR-014](docs/adr/ADR-014-atomic-csv-portfolio-imports.md) e
+[entrega NEG-24](docs/NEG-24-entrega.md) para constraints, custos e validação.
+
+
 ## Atualizações versionadas de saldo — NEG-26
 
 Managers podem registrar ajustes, baixas administrativas e cancelamentos em
