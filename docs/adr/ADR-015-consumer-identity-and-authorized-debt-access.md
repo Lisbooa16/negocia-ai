@@ -129,6 +129,8 @@ with Retry-After; missing key, missing Redis URL or outage returns sanitized 503
 Responses are private/no-store, vary on Cookie and carry the existing server-generated
 X-Correlation-ID. Successful exchange contains only authenticated and expires_at.
 Invalid, missing, expired, consumed and revoked credentials share invalid_credentials.
+Authentication failures use 403, following the existing DRF cookie-auth convention;
+invalid exchange payloads or credential formats use 400 before grant lookup.
 DRF is not used to serialize internal model errors or provider exceptions.
 
 ## Financial SQL and minimization

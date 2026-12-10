@@ -72,6 +72,8 @@ SameSite=Lax e Path=/api/v1/consumer/. Não aparece em JSON. POST exchange/logou
 validam CSRF explicitamente antes das quotas. Logout é idempotente e preserva
 staff. Revoga sessão mesmo quando sua auditoria best effort falha. Corpos JSON
 limitados a 1024 bytes, token estrito e respostas private/no-store/Vary:Cookie.
+Payload/formato inválido recebe 400. Credencial estruturada inexistente, expirada,
+consumida ou revogada recebe 403 genérico, seguindo a convenção DRF de cookie do projeto.
 
 ## 9. Criptografia e rate limiting
 
@@ -176,7 +178,7 @@ Credenciais não foram copiadas para relatório, logs ou comandos versionados.
 | mypy src | 280 arquivos sem erros |
 | pre-commit run --all-files | Todos os hooks aprovados |
 | Docker Compose isolado | Build, health/readiness 200, usuário não root e migrate duas vezes aprovados |
-| CI da branch NEG-25 | Pendente |
+| CI da branch NEG-25 | Três jobs aprovados no [Backend CI #46](https://github.com/Lisbooa16/negocia-ai/actions/runs/48650429293); revisão mais recente nos checks do [PR #17](https://github.com/Lisbooa16/negocia-ai/pull/17) |
 
 A primeira execução integral de integração encontrou três testes históricos que
 consultavam colunas atuais durante downgrade e uma limpeza de mock Redis; as
@@ -189,6 +191,11 @@ A revisão automática local rejeitou o comando de parada de Redis/PostgreSQL do
 projeto isolado com `blocked by policy`, sem motivo detalhado. Esse teste local
 de interrupção física não foi executado. Os testes de falha da aplicação passaram;
 o workflow preservado executa seu próprio teste de interrupção em ambiente de CI.
+O Docker Smoke Test do CI #46 aprovou efetivamente a interrupção e recuperação de
+Redis e PostgreSQL. O PR #17 permanece draft, sem merge automático. A revisão final
+ajusta payload inválido para 400 e documenta os headers de resposta também nos GETs;
+os 38 testes de autenticação/consulta foram reexecutados e passaram após esse ajuste,
+assim como schema e Mypy. Os checks do PR identificam a execução da revisão atual.
 
 ## 18. Cobertura
 

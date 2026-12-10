@@ -363,7 +363,7 @@ def test_staff_and_consumer_do_not_substitute_each_other(world, consumer_client)
 )
 def test_identifiers_cannot_authenticate(world, consumer_client, body):
     response = consumer_client.post(BASE + "auth/exchange/", body, format="json")
-    assert response.status_code in (403, 413)
+    assert response.status_code in (400, 413)
     assert not ConsumerSession.objects.exists()
 
 

@@ -128,7 +128,12 @@ class ConsumerView(APIView):
 
 
 class CsrfView(ConsumerView):
-    @extend_schema(responses={200: CsrfResponse, **ERRORS}, auth=[], description=DESCRIPTION)
+    @extend_schema(
+        responses={200: CsrfResponse, **ERRORS},
+        auth=[],
+        parameters=HEADERS[2:],
+        description=DESCRIPTION,
+    )
     def get(self, request):
         return Response({"csrf_token": get_token(request)})
 
@@ -144,7 +149,7 @@ class ExchangeView(ConsumerView):
     def post(self, request):
         serializer = ExchangeRequest(data=request.data)
         if not serializer.is_valid() or set(request.data) != {"token"}:
-            raise ConsumerAccessError()
+            raise ConsumerAccessError("invalid_request", 400)
         credential, expires_at = ExchangeGrant(
             DjangoConsumerAccessStore(), RedisConsumerRateLimiter()
         ).execute(serializer.validated_data["token"], request.META.get("REMOTE_ADDR", "unknown"))
@@ -196,7 +201,7 @@ class DebtListView(ConsumerView):
     @extend_schema(
         operation_id="consumer_debts_list",
         responses={200: ConsumerDebtPageResponse, **ERRORS},
-        parameters=[PaginationRequest],
+        parameters=[PaginationRequest, *HEADERS[1:]],
         description=DESCRIPTION,
     )
     def get(self, request):
@@ -216,7 +221,11 @@ class DebtDetailView(ConsumerView):
     authentication_classes = (ConsumerSessionAuthentication,)
     permission_classes = (ConsumerPermission,)
 
-    @extend_schema(responses={200: ConsumerDebtResponse, **ERRORS}, description=DESCRIPTION)
+    @extend_schema(
+        responses={200: ConsumerDebtResponse, **ERRORS},
+        parameters=HEADERS[1:],
+        description=DESCRIPTION,
+    )
     def get(self, request, debt_id):
         context = self.context(request)
         if request.query_params:
