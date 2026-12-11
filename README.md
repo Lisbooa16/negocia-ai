@@ -1408,3 +1408,7 @@ usa arredondamento explícito; from_cents recebe inteiro estrito. Ver [ADR-022](
 DiscountCalculator.initial(resolution) usa o desconto inicial; requested(resolution,
 Decimal) valida limites inclusivos. Retorna DiscountCalculation ou PricingRejection.
 A proveniência preserva a resolução inteira. Ver [NEG-34](docs/NEG-34-entrega.md).
+
+PaymentCalculator.calculate(discount, PaymentMode.INSTALLMENTS, 12) produz plano
+ou PricingRejection, com entrada omitida calculada por teto e centavos residuais
+nas primeiras parcelas. Ver [NEG-35](docs/NEG-35-entrega.md).
