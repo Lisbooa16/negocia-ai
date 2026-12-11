@@ -1368,3 +1368,17 @@ avaliações independentes, sem relógio global. Decisões tipadas não autoriza
 Campos persistidos e contratos HTTP permanecem compatíveis; sem novas migrations.
 Consulte [ADR-019, contratos e exemplos](docs/adr/ADR-019-payment-limits.md) e
 [entrega NEG-30](docs/NEG-30-entrega.md).
+
+
+### Seleção de candidatos (NEG-31)
+
+`FindApplicablePolicies(DjangoPolicyCandidateRepository()).execute(context, debt_id)`
+integra dívida autorizada e políticas comerciais. Revalida Membership/RBAC sob
+locks Tenant-first, cadeia ativa e último snapshot financeiro. Usa um instante UTC
+e data comercial de São Paulo para dias corridos de atraso. Retorna tuple imutável
+de todas as publicações vigentes compatíveis, gerais e específicas da carteira;
+limites de saldo/atraso são inclusivos. Não há fallback entre versões nem escolha
+de vencedor (NEG-32), elegibilidade definitiva (NEG-39) ou endpoint novo.
+Limite operacional: 1000 políticas relevantes, com erro explícito no excesso.
+Consulte [ADR-020](docs/adr/ADR-020-policy-candidate-selection.md) para contratos,
+SQL, concorrência e exemplos; [entrega NEG-31](docs/NEG-31-entrega.md) para validações.

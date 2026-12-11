@@ -4,8 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from django.db import IntegrityError
-from django.db.models import F, OuterRef, Q, Subquery, Window
-from django.db.models.functions import Lag
+from django.db.models import OuterRef, Subquery
 
 from modules.debts.domain.exceptions import PortfolioNotFoundError
 from modules.debts.infrastructure.django.models import Portfolio
@@ -38,6 +37,7 @@ from modules.policy.domain.selection_criteria import SelectionCriteria
 from modules.policy.domain.validation import identity, utc
 from modules.policy.domain.version_lifecycle import next_version, publish
 from modules.policy.infrastructure.django import models
+from modules.policy.infrastructure.repositories.policy_history import validate_histories
 from modules.shared.domain.currency import Currency
 from modules.tenancy.application.tenant_context import TenantContext, require_context
 from modules.tenancy.domain.exceptions import CreditorNotFoundError, TenantScopeViolationError
@@ -354,25 +354,7 @@ class DjangoPolicyRepository:
             return VersionPage(result, count, offset, limit)
 
     def _validate_history(self, context, policy):
-        # Cross-row metadata checks remain in SQL; never hydrate an unbounded history.
-        rows = self._versions(context, policy.id)
-        chronology = rows.annotate(
-            previous_created=Window(Lag("created_at"), order_by=F("version").asc())
-        )
-        if chronology.filter(
-            Q(created_at__lt=policy.created_at) | Q(created_at__lt=F("previous_created"))
-        ).exists():
-            raise PolicyStateUnavailableError("Policy history unavailable")
-        publications = rows.filter(status="PUBLISHED").annotate(
-            previous_start=Window(Lag("effective_from"), order_by=F("version").asc()),
-            previous_publication=Window(Lag("published_at"), order_by=F("version").asc()),
-        )
-        if publications.filter(
-            Q(effective_from__lte=F("previous_start"))
-            | Q(published_at__lt=F("previous_publication"))
-            | Q(published_at__gt=policy.updated_at)
-        ).exists():
-            raise PolicyStateUnavailableError("Policy history unavailable")
+        validate_histories(context, (policy,))
 
     def _read_policy(self, context, policy_id):
         # Callers retain authorized_operation's Tenant-first locks through history
