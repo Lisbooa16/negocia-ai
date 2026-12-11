@@ -20,3 +20,6 @@ Esses consumidores deverão revalidar autorização, identidade, saldo, polític
 versões sob locks Tenant-first na transação de persistência, incluindo snapshots
 e auditoria obrigatória tipada. Nada é persistido ou autorizado nesta sprint.
 Não se gera expires_at; offer_expiry_hours é distinto do prazo de primeiro pagamento.
+
+A timezone fixa é carregada na inicialização do módulo. As chamadas de cálculo
+usam o objeto já carregado, sem acesso a dados externos de timezone.

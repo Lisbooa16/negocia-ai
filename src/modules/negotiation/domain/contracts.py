@@ -9,6 +9,8 @@ from modules.policy.domain.discount_limits import DiscountRejectionReason
 from modules.policy.domain.payment_limits import PaymentRejectionReason
 from modules.policy.domain.policy_resolution import PolicyResolution, PolicyResolutionStatus
 
+_BUSINESS_TIME_ZONE = ZoneInfo("America/Sao_Paulo")
+
 
 class InvalidPricingError(ValueError):
     """Invalid contract or inconsistent financial state; not a business rejection."""
@@ -40,7 +42,7 @@ def checked_resolution(resolution: PolicyResolution) -> PolicyResolution:
     snapshot.__post_init__()
     if snapshot.status is PolicyResolutionStatus.SELECTED:
         assert snapshot.context is not None
-        if snapshot.context.as_of.astimezone(ZoneInfo("America/Sao_Paulo")).date() != (
+        if snapshot.context.as_of.astimezone(_BUSINESS_TIME_ZONE).date() != (
             snapshot.context.business_date
         ):
             raise InvalidPricingError("Inconsistent business date")

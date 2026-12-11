@@ -156,3 +156,13 @@ def test_discount_revalidation_detects_sum_preserving_tamper():
     object.__setattr__(discount, "discount", Money.from_cents(259999))
     with pytest.raises(InvalidPricingError, match="Inconsistent calculated discount"):
         checked_discount(discount)
+
+
+def test_pricing_does_not_load_timezone_data_during_calculation(monkeypatch):
+    from modules.negotiation.domain import contracts
+
+    def reject_loading(*args, **kwargs):
+        raise AssertionError("Pricing must not load external timezone data")
+
+    monkeypatch.setattr(contracts, "ZoneInfo", reject_loading)
+    assert isinstance(PricingValidator().validate(*flow()), FinancialAcceptance)

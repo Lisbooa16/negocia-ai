@@ -20,3 +20,7 @@ Sem migrations, endpoints, persistência, ofertas ou expiração.
 Revisão final adicionou matriz de contratos/adulterações: 1368 unitários aprovados;
 175 testes focados e 100% de linhas/branches no Money e domínio negotiation.
 Nenhum P0/P1 encontrado; P2 de validação antecipada corrigidos em commit adicional.
+
+Revisão P2 de pureza: timezone comercial carregado na inicialização do módulo,
+sem carregar dados externos nas chamadas de cálculo. Regressão dedicada aprovada.
+Suíte unitária final: 1369; testes novos: 176; Money/Pricing: 100% de cobertura.
