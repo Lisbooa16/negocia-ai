@@ -58,6 +58,30 @@ class AuditEvent(models.Model):
         ]
         constraints: ClassVar = [
             models.CheckConstraint(
+                condition=~Q(action="policy.resolve")
+                | (
+                    Q(
+                        outcome__in=["SUCCESS", "DENIED"],
+                        actor_kind="STAFF",
+                        actor_verified=True,
+                        actor_id__isnull=False,
+                        tenant_id__isnull=False,
+                        target_id__isnull=False,
+                    )
+                    & (
+                        Q(outcome="SUCCESS", target_type="POLICY_VERSION")
+                        | Q(outcome="DENIED", target_type="DEBT")
+                    )
+                )
+                | Q(
+                    action="policy.resolve",
+                    outcome="FAILURE",
+                    target_id__isnull=True,
+                    target_type__isnull=True,
+                ),
+                name="audit_policy_resolution_identity",
+            ),
+            models.CheckConstraint(
                 condition=Q(outcome="SUCCESS", reason_code__isnull=True)
                 | (~Q(outcome="SUCCESS") & Q(reason_code__isnull=False)),
                 name="audit_reason_presence",

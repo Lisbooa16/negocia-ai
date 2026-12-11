@@ -110,3 +110,20 @@ class AuditEvent:
             raise AuditValidationError("Authentication events are global")
         if not valid_result(self.action, self.outcome, self.reason_code):
             raise AuditValidationError("Invalid result combination")
+
+        if self.action == AuditAction.POLICY_RESOLVE:
+            if self.outcome in (AuditOutcome.SUCCESS, AuditOutcome.DENIED):
+                expected = (
+                    AuditTargetType.POLICY_VERSION
+                    if self.outcome == AuditOutcome.SUCCESS
+                    else AuditTargetType.DEBT
+                )
+                if (
+                    self.actor_kind != AuditActorKind.STAFF
+                    or self.tenant_id is None
+                    or self.target_type != expected
+                    or self.target_id is None
+                ):
+                    raise AuditValidationError("Resolution requires authorized staff and target")
+            elif self.target_id is not None:
+                raise AuditValidationError("Technical failure cannot claim a selected resource")

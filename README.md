@@ -1382,3 +1382,18 @@ de vencedor (NEG-32), elegibilidade definitiva (NEG-39) ou endpoint novo.
 Limite operacional: 1000 políticas relevantes, com erro explícito no excesso.
 Consulte [ADR-020](docs/adr/ADR-020-policy-candidate-selection.md) para contratos,
 SQL, concorrência e exemplos; [entrega NEG-31](docs/NEG-31-entrega.md) para validações.
+
+
+### Resolução de políticas — NEG-32
+
+`ResolveApplicablePolicy(DjangoPolicyResolutionRepository()).execute(context, debt_id)`
+seleciona um único snapshot: carteira precede credor; maior prioridade vence dentro
+do escopo; empate superior resulta em `POLICY_CONFLICT`, sem fallback ou mistura de
+termos. Manager e Operator usam `policy:resolve`, revalidada sob locks Tenant-first.
+Seleção, resolução e auditoria obrigatória compartilham a mesma transação.
+Resultados: `SELECTED`, `NO_APPLICABLE_POLICY`, `POLICY_CONFLICT`, `DEBT_NOT_ELIGIBLE`.
+Não é uma autorização permanente para futuras ofertas ou acordos.
+
+Contratos, tabela de decisão e exemplos no
+[ADR-021](docs/adr/ADR-021-policy-conflict-resolution.md).
+Validações e medições em [NEG-32 — entrega](docs/NEG-32-entrega.md).
