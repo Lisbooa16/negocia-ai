@@ -2,10 +2,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
 from threading import Event
+from uuid import uuid4
 
 import pytest
 from django.db import connection, connections, transaction
 
+from modules.audit.infrastructure.correlation import correlation_scope
+from modules.audit.infrastructure.django.models import AuditEvent
 from modules.debts.infrastructure.django.models import Portfolio
 from modules.identity.domain.exceptions import AccessDeniedError
 from modules.identity.infrastructure.django.models import Membership
@@ -48,6 +51,7 @@ def test_resolution_serializes_with_authoritative_writers(world, change, winner)
     draft = version(s, root, 2, status="DRAFT", effective_from=None)
     ready, release, matching_locked = Event(), Event(), Event()
     pids = []
+    cid = uuid4()
 
     def mutate():
         # Each normal writer uses Tenant-first. Parent/security mutations below
@@ -86,7 +90,8 @@ def test_resolution_serializes_with_authoritative_writers(world, change, winner)
                 cursor.execute("SELECT pg_backend_pid()")
                 pids.append(cursor.fetchone()[0])
             ready.set()
-            return operation()
+            with correlation_scope(cid):
+                return operation()
         finally:
             connections.close_all()
 
@@ -118,6 +123,13 @@ def test_resolution_serializes_with_authoritative_writers(world, change, winner)
             if change in ("tenant", "membership"):
                 with pytest.raises(AccessDeniedError):
                     matching.result(15)
+                event = AuditEvent.objects.get(action="access.denied")
+                assert event.reason_code == "MEMBERSHIP_DENIED"
+                assert event.correlation_id == cid
+                assert event.actor_id is None and not event.actor_verified
+                assert event.tenant_id is None and event.target_id is None
+                assert event.target_type is None
+                assert not AuditEvent.objects.filter(action="policy.resolve").exists()
             else:
                 result = matching.result(15)
                 if change in ("creditor", "portfolio"):

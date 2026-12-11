@@ -186,7 +186,11 @@ def test_use_case_delegates_to_audited_port_and_propagates_errors():
     repo.resolve_for_debt.side_effect = RuntimeError("unavailable")
     with pytest.raises(RuntimeError):
         use_case.execute(context, debt)
-    with pytest.raises(AccessDeniedError):
+    denial = AccessDeniedError()
+    repo.resolve_for_debt.side_effect = denial
+    with pytest.raises(AccessDeniedError) as error:
         use_case.execute(TenantContext(context.tenant_id), debt)
+    assert error.value is denial
+    repo.resolve_for_debt.assert_called_with(TenantContext(context.tenant_id), debt)
     with pytest.raises(InvalidPolicyError):
         use_case.execute(context, "uuid")

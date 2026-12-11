@@ -163,16 +163,60 @@ do NEG-31 permanecem intactos. O custo de serialização Tenant-first é preserv
   explicitamente com `--files` na entrega.
 - Docker Compose isolado (`neg32`): build e healthchecks aprovados; migrations
   aplicadas duas vezes; chave sintética inicializada; ready=200; UID=10001.
-- Smoke de indisponibilidade de dependências: EM_VALIDACAO_SMOKE.
+- Smoke de indisponibilidade de dependências: não executado. A revisão automática
+  de aprovação rejeitou o comando que pararia os contêineres locais, com o motivo
+  “blocked by policy”. Os serviços permaneceram ativos; nenhuma aprovação foi
+  solicitada ou presumida. Build, migrations repetidas e healthchecks saudáveis
+  já haviam sido validados.
 
 Uma execução intermediária de concorrência foi interrompida pela recriação do
 PostgreSQL ao subir a API. Foi descartada e repetida com serviços estáveis; não
 foi contabilizada como validação aprovada.
 
-GitHub Actions remoto não foi executado nesta entrega local; os três jobs do
-workflow existente permanecem inalterados. Aprovação remota do CI continua
-pendente antes de merge. Nenhum resultado remoto foi presumido a partir dos
-checks locais. Jira não foi alterado.
+O CI do baseline `418f2b4` foi aprovado no
+[run 48834269228](https://github.com/Lisbooa16/negocia-ai/actions/runs/48834269228).
+Isso valida o baseline, não substitui a execução da correção P2 no novo SHA.
+A correção é publicada no mesmo [PR #23](https://github.com/Lisbooa16/negocia-ai/pull/23),
+sem merge. Jira não foi alterado.
+
+## Correção P2 — auditoria de segurança da entrada interna
+
+Review: [6303136106](https://github.com/Lisbooa16/negocia-ai/pull/23#pullrequestreview-6303136106).
+
+O adapter agora captura AccessDeniedError, DebtNotFoundError,
+InvalidTenantContextError e TenantContextRequiredError após a saída da fronteira
+transacional. Usa AuditAction.ACCESS_DENIED e os motivos MEMBERSHIP_DENIED,
+ROLE_DENIED, RESOURCE_NOT_FOUND_OR_OUT_OF_SCOPE e INVALID_CONTEXT. O Correlation ID
+é preservado. Nenhuma identidade, tenant ou target é inferido do contexto do
+caller ou debt_id. Dívida externa e inexistente continuam indistinguíveis.
+
+Um helper best-effort verifica connection.needs_rollback antes de qualquer INSERT
+e tolera falhas secundárias sem substituir a exceção original. Também atende às
+falhas técnicas existentes; os quatro resultados comerciais conservam a auditoria
+mandatory e não foram alterados. Não há nova migration ou alteração de catálogo.
+
+A validação de contexto/ator do caso de uso passou para o port auditado e seu
+adapter, antes de consultas de recursos. Assim, a chamada pública interna também
+audita contexto inválido/ausente e ator ausente, mantendo validação, revalidação
+RBAC e locks na fronteira responsável. Application continua sem imports Django.
+
+Arquivos da correção: port e caso de uso de resolução; adapter Django;
+`tests/unit/policy/test_resolution.py`; novo
+`tests/integration/policy/test_resolution_security.py`; ampliação de
+`test_resolution_concurrency.py`; ADR-021 e este relatório.
+
+Regressões cobrem usuário externo e superuser sem Membership, membro inativo,
+usuário desabilitado, tenant suspenso, role negada, dívida externa/inexistente,
+contexto ausente/inválido/ConsumerContext, ator ausente, Correlation ID existente ou
+criado pela operação, rollback anterior à auditoria, transação externa quebrada e
+falha secundária de serviço/INSERT/writer inesperado. Revogação concorrente e
+suspensão concorrente verificam evento access.denied sem claims indevidos com
+conexões independentes e evidência de bloqueio PostgreSQL.
+
+Validações P2: unitários 1.193 aprovados (8,93 s); integração focada 85 aprovados
+(31,38 s); Mypy 341 arquivos sem erros; Ruff, Django check, OpenAPI e verificação de
+migrations sem problemas. Integração integral e cobertura serão registradas abaixo
+com seus resultados finais, sem presumir aprovação a partir do baseline.
 
 ## Limitações e Sprint 5
 

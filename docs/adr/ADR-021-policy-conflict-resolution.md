@@ -87,7 +87,31 @@ AuditUnavailableError. Falhas financeiras, de histórico e banco propagam sua
 exceção; após rollback, o adapter tenta FAILURE/PERSISTENCE_FAILURE sem afirmar
 ator, tenant ou recurso. Auditoria secundária não mascara a falha original e é
 omitida quando a transação externa já está marcada para rollback. Não há SUCCESS
-fora da transação. Falhas de autorização/escopo preservam as exceções existentes.
+fora da transação.
+
+A correção P2 do PR #23 audita também as negações da entrada interna após a saída
+da fronteira autorizada e o rollback de seu bloco/savepoint. AccessDeniedError usa
+`access.denied` com MEMBERSHIP_DENIED ou ROLE_DENIED, conforme o motivo controlado;
+DebtNotFoundError usa RESOURCE_NOT_FOUND_OR_OUT_OF_SCOPE. Contexto ausente ou
+inválido usa INVALID_CONTEXT. Contexto sem ator usa MEMBERSHIP_DENIED.
+Todas preservam o Correlation ID, sem atribuir ator, tenant ou target: os dados
+recebidos do caller não comprovam acesso. Dívida inexistente e externa mantêm a
+mesma exceção/mensagem e o mesmo formato auditado sem identificação do recurso.
+Não são resultados comerciais policy.resolve.
+
+A validação do TenantContext e do ator foi centralizada no adapter, dentro do
+escopo de correlação e do tratamento de negações. O caso de uso delega essa
+responsabilidade ao port auditado, sem importar infraestrutura. Isso permite que
+contextos inválidos/sem ator também sejam auditados pela entrada pública interna,
+em vez de falharem antes do adapter. O contrato do port exige validação antes de
+consultar recursos e revalidação de autorização sob locks; nenhuma checagem de
+segurança foi removida da fronteira responsável.
+
+O helper best-effort compartilhado não escreve se connection.needs_rollback;
+falta de serviço/INSERT ou exceção inesperada do writer não substitui a exceção
+original. Com transação externa saudável, a auditoria permanece sujeita ao commit
+desse caller. Os quatro resultados comerciais continuam com auditoria mandatory,
+sem mudança de catálogo, constraints ou migrations.
 
 A migration aditiva 0014 atualiza catálogo e audit_valid_result e adiciona
 `audit_policy_resolution_identity`; mantém audit_reason_presence,

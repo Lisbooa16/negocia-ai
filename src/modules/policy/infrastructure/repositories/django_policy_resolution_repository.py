@@ -5,11 +5,11 @@ from uuid import UUID
 
 from django.db import DatabaseError, connection
 
-from modules.audit.domain.enums import AuditTargetType
+from modules.audit.domain.enums import AuditAction, AuditTargetType
 from modules.audit.domain.exceptions import AuditUnavailableError
 from modules.audit.infrastructure.correlation import correlation_id, correlation_scope
 from modules.audit.infrastructure.service import record
-from modules.debts.domain.exceptions import FinancialStateUnavailableError
+from modules.debts.domain.exceptions import DebtNotFoundError, FinancialStateUnavailableError
 from modules.identity.domain.exceptions import AccessDeniedError
 from modules.identity.infrastructure.security.authorized_operation import authorized_operation
 from modules.policy.application.use_cases.find_applicable_policies import FindApplicablePolicies
@@ -21,6 +21,7 @@ from modules.policy.infrastructure.repositories.django_policy_candidate_reposito
     DjangoPolicyCandidateRepository,
 )
 from modules.tenancy.application.tenant_context import TenantContext, require_context
+from modules.tenancy.domain.exceptions import InvalidTenantContextError, TenantContextRequiredError
 
 
 class DjangoPolicyResolutionRepository:
@@ -36,12 +37,12 @@ class DjangoPolicyResolutionRepository:
         self.resolver = PolicyResolver()
 
     def resolve_for_debt(self, context: TenantContext, debt_id: UUID) -> PolicyResolution:
-        require_context(context)
-        identity(debt_id)
-        if context.actor_id is None:
-            raise AccessDeniedError()
         with correlation_scope(correlation_id()):
             try:
+                require_context(context)
+                identity(debt_id)
+                if context.actor_id is None:
+                    raise AccessDeniedError()
                 with authorized_operation(
                     context.actor_id, str(context.tenant_id), "policy:resolve", write=True
                 ) as authorized:
@@ -64,21 +65,36 @@ class DjangoPolicyResolutionRepository:
                         mandatory=True,
                     )
                 return resolution
+            except AccessDeniedError as exc:
+                self._best_effort(
+                    AuditAction.ACCESS_DENIED, "role" if exc.reason == "role" else "membership"
+                )
+                raise
+            except DebtNotFoundError:
+                self._best_effort(AuditAction.ACCESS_DENIED, "scope")
+                raise
+            except (InvalidTenantContextError, TenantContextRequiredError):
+                self._best_effort(AuditAction.ACCESS_DENIED, "invalid_context")
+                raise
             except (
                 FinancialStateUnavailableError,
                 PolicyStateUnavailableError,
                 DatabaseError,
                 AuditUnavailableError,
             ):
-                # The business savepoint has rolled back. Never claim verified
-                # identity or a resource for a failed operation. A broken caller
-                # transaction cannot receive a best-effort event safely.
-                if not connection.needs_rollback:
-                    try:
-                        record("policy.resolve", result="persistence_failure")
-                    except Exception:
-                        logging.getLogger("negocia.audit").error(
-                            "resolution_failure_audit_unavailable correlation_id=%s",
-                            correlation_id(),
-                        )
+                self._best_effort(AuditAction.POLICY_RESOLVE, "persistence_failure")
                 raise
+
+    @staticmethod
+    def _best_effort(action: AuditAction, result: str) -> None:
+        # Called only after the authorized boundary has unwound. Do not write
+        # into a broken caller transaction, or assert identity/scope/target for
+        # an unsuccessful operation. Secondary failure never replaces its cause.
+        if connection.needs_rollback:
+            return
+        try:
+            record(action, result=result)
+        except Exception:
+            logging.getLogger("negocia.audit").error(
+                "resolution_failure_audit_unavailable correlation_id=%s", correlation_id()
+            )
