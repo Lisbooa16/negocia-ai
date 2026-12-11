@@ -1402,3 +1402,9 @@ Validações e medições em [NEG-32 — entrega](docs/NEG-32-entrega.md).
 
 Money em modules.shared.domain.money valida BRL e centavos estritos. from_calculated
 usa arredondamento explícito; from_cents recebe inteiro estrito. Ver [ADR-022](docs/adr/ADR-022-money.md).
+
+## Pricing — NEG-34
+
+DiscountCalculator.initial(resolution) usa o desconto inicial; requested(resolution,
+Decimal) valida limites inclusivos. Retorna DiscountCalculation ou PricingRejection.
+A proveniência preserva a resolução inteira. Ver [NEG-34](docs/NEG-34-entrega.md).
