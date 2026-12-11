@@ -1397,3 +1397,61 @@ Não é uma autorização permanente para futuras ofertas ou acordos.
 Contratos, tabela de decisão e exemplos no
 [ADR-021](docs/adr/ADR-021-policy-conflict-resolution.md).
 Validações e medições em [NEG-32 — entrega](docs/NEG-32-entrega.md).
+
+## Money e Pricing Engine — NEG-33 a NEG-37
+
+`Money` em `modules.shared.domain.money` preserva o Decimal integral e sua escala.
+`Money(Decimal("1.25998"), Currency.BRL)` conserva 1.25998; `.cents` só converte
+valores exatamente representáveis em centavos. Os contratos existentes de
+`exact_amount`, saldos, PolicyTerms e PaymentTerms continuam estritos em centavos.
+
+`DiscountCalculator.initial(resolution)` usa o inicial da versão selecionada;
+`requested(resolution, Decimal)` valida os limites e produz líquido/abatimento
+EXATOS. R$0,01 com 50% gera líquido 0.005; com 99,99%, líquido 0.000001.
+
+`PaymentCalculator.calculate(discount, mode, count, down_payment=None)` aplica
+HALF_UP na fronteira contratual e guarda `conversion.exact`, `conversion.payable`,
+`conversion.adjustment` assinado e `payable_discount`. Expõe `exact_total`,
+`total`, `conversion_adjustment`, `minimum_down_payment_exact` e
+`minimum_down_payment_payable`. Entrada mínima é calculada exatamente sobre o
+total pagável e convertida por CEILING. Parcelas usam centavos inteiros, com
+resíduos nas primeiras parcelas. Entrada explícita não representável em centavos
+e total pagável zero são rejeitados.
+
+`PaymentScheduler.generate(plan, first_payment_date)` usa os valores pagáveis,
+âncora mensal e NO_ADJUSTMENT, sem arredondar. `PricingValidator.validate(...)`
+recalcula representações exatas e pagáveis, ajustes, mínimos e calendário,
+comparando a resolução original. Retorna FinancialAcceptance ou PricingRejection.
+Aceitação financeira não autoriza oferta nem estabelece elegibilidade definitiva.
+
+O domínio `modules.negotiation.domain` depende apenas dos contratos puros de
+`modules.policy.domain` e `modules.shared.domain`. Não há persistência ou endpoints.
+A composição é `PolicyResolution → desconto exato → plano pagável → calendário → validação`.
+
+Exemplo completo, sintético e executável, sem serviços:
+
+```sh
+uv run python docs/examples/pricing_engine.py
+```
+
+Exemplo Money: cole em `uv run python`, executado na raiz:
+
+```python
+import sys
+from decimal import Decimal
+
+sys.path.insert(0, "src")
+from modules.shared.domain.currency import Currency
+from modules.shared.domain.money import Money
+
+money = Money(Decimal("1.25998"), Currency.BRL)
+conversion = money.to_payable()
+assert conversion.exact.amount == Decimal("1.25998")
+assert conversion.payable.amount == Decimal("1.26")
+assert conversion.adjustment == Decimal("0.00002")
+```
+
+Decisões: [ADR-022](docs/adr/ADR-022-money.md),
+[ADR-023](docs/adr/ADR-023-payment-schedule.md) e
+[ADR-024](docs/adr/ADR-024-pricing-composition.md).
+Validação e limitações no [relatório da Sprint 5](docs/SPRINT-05-entrega.md).
