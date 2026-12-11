@@ -15,7 +15,18 @@ def exact_amount(value: Decimal, *, positive: bool = False) -> Decimal:
     if not isinstance(exponent, int) or exponent < -2:
         raise ValueError("Invalid monetary scale")
     try:
-        with localcontext(Context(prec=20)):
+        with localcontext(
+            Context(
+                prec=20,
+                rounding="ROUND_HALF_UP",
+                Emin=-999999,
+                Emax=999999,
+                capitals=1,
+                clamp=0,
+                flags=[],
+                traps=[],
+            )
+        ):
             return value.quantize(CENT)
     except InvalidOperation:
         raise ValueError("Invalid monetary amount") from None

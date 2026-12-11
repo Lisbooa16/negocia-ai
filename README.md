@@ -1397,3 +1397,8 @@ Não é uma autorização permanente para futuras ofertas ou acordos.
 Contratos, tabela de decisão e exemplos no
 [ADR-021](docs/adr/ADR-021-policy-conflict-resolution.md).
 Validações e medições em [NEG-32 — entrega](docs/NEG-32-entrega.md).
+
+## Money — NEG-33
+
+Money em modules.shared.domain.money valida BRL e centavos estritos. from_calculated
+usa arredondamento explícito; from_cents recebe inteiro estrito. Ver [ADR-022](docs/adr/ADR-022-money.md).
