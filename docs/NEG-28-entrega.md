@@ -150,4 +150,17 @@ estado, cobrindo listagem, detalhe e get_effective_version. O total passa para
 passaram em PostgreSQL 17 real, e os 879 unit?rios, Ruff e Mypy tamb?m passaram.
 A primeira tentativa local de integra??o ocorreu antes de o PostgreSQL terminar
 a inicializa??o e falhou na conex?o; essa tentativa n?o ? evid?ncia de sucesso.
-A su?te focada completa e o CI ser?o confirmados ap?s o push.
+A su?te focada completa passou: **286 testes aprovados**. Django check,
+makemigrations --check --dry-run e OpenAPI sem warnings tamb?m passaram.
+
+[CI da corre??o b5b87a7](https://github.com/Lisbooa16/negocia-ai/actions/runs/48696447925):
+**os tr?s jobs passaram**, com **2.242 testes aprovados, sem skips, e 96% de
+cobertura global**. Fast quality checks confirmou os 879 unit?rios, Mypy e
+pre-commit; Backend Validation confirmou su?te completa, migrations e OpenAPI;
+Docker Smoke Test confirmou containers, migrations e healthchecks. Uma execu??o
+manual duplicada foi cancelada, mantendo como evid?ncia o workflow do PR acima.
+Os containers locais tempor?rios foram removidos. O commit posterior registra
+somente esta evid?ncia no relat?rio, sem altera??o funcional adicional.
+
+Corre??o enviada ? branch feat/NEG-28 e ao PR #19 existente, sem criar outro PR,
+publicar coment?rios de revis?o ou realizar merge.
