@@ -93,6 +93,8 @@ Erros de contrato/snapshot não são mascarados como rejeição comercial.
 Duas identidades: saldo = abatimento exato + líquido exato;
 saldo = abatimento pagável + total pagável. Ajuste conserva toda diferença.
 Nenhum float, clamp, saturação, juros, taxa, piso artificial ou ajuste automático.
+O percentual nominal é autorizado antes da conversão; o ajuste não redefine
+a autorização pelo percentual monetário efetivo.
 Resultado não depende de precisão/rounding/traps/flags/Emin/Emax do caller ou de
 DefaultContext. Aritmética exata usa inteiros; quantização usa contexto completo isolado.
 
@@ -162,8 +164,8 @@ de cobertura, segurança, CI ou teste legado foi enfraquecida.
 | spectacular --validate --fail-on-warn | Aprovado |
 | pre-commit run --all-files | Aprovado |
 | pytest tests/unit -q | 1419 aprovados |
-| pytest tests/integration -q | Pendente no novo snapshot |
-| pytest --cov=src --cov-branch --cov-report=term-missing | Pendente no novo snapshot |
+| pytest tests/integration -q | 1556 aprovados, 1 aviso de teardown, 610,38 s |
+| pytest --cov=src --cov-branch --cov-report=term-missing | 2975 aprovados, sem avisos, 911,16 s; cobertura 97% |
 | git diff --check | Aprovado no diff local; repetir após commit final |
 
 Resultados históricos ANTERIORES à correção: Linux 2925 aprovados, cobertura 97%
@@ -206,7 +208,9 @@ substituto de constraints/concorrência PostgreSQL. Temporários contêm só dad
 | Timezone | 3ef0f68 |
 | Documentação anterior | 83a41e3 (nome original preservado) |
 
-A correção P1 usa commits adicionais identificáveis, sem reescrever os anteriores.
+Correção P1: 6658d223f3fc735d4eabdb5dff5c5853eb245fb9,
+fix(NEG-33-37): preserve exact amounts through payment boundary.
+Documentação final em commit adicional, sem reescrever os anteriores.
 Arquivos afetados: shared/domain/{money,exact_arithmetic}.py;
 negotiation/domain/{contracts,discount_calculator,payment_calculator,pricing_validator}.py;
 testes Money e negotiation, incluindo test_exact_precision.py; README, ADR-022,
@@ -223,3 +227,31 @@ NEG-43 versões/validade e NEG-46 formalização. Revalidar identidade, autoriza
 saldo e política sob locks Tenant-first; persistir snapshots e auditoria tipada no
 commit responsável. Não gerar expires_at aqui nem confundir prazo de oferta com
 prazo do primeiro pagamento. PR permanece aberto para revisão externa, sem merge.
+
+## Fechamento da validação local da correção
+
+Snapshot Git imutável: 6658d223f3fc735d4eabdb5dff5c5853eb245fb9, arquivado sem
+.env/.git/.venv e extraído nos runners Linux dedicados negocia-pr24-full e
+negocia-pr24-integration. Python 3.11.1, Django 5.2.20, PostgreSQL 17.12 e Redis
+7.4.12. Bancos PostgreSQL separados; bancos Redis 10/9. uv sync --locked aprovado.
+
+2975 testes aprovados no total, sem avisos; 1556 na execução independente de
+integração, com um aviso de statement timeout no teardown. Unitários: 1419.
+Incremento: +226 desde NEG-32 e +50 nesta correção sobre os 2925 anteriores.
+Cobertura global 97%: 7364 statements/187 ausentes; 1516 branches/77 parciais.
+Foco Money/exact_arithmetic/negotiation: 226 testes, 100% de linhas/branches.
+Mypy: 350 arquivos; Ruff, formato, pre-commit, Django check, schema e ausência de
+novas migrations aprovados. Exemplos de README e pricing_engine.py executados.
+
+Diff da sprint contra develop: 30 arquivos. O calendário de domínio não foi
+alterado pela correção P1. Nenhum P0/P1/P2 conhecido permanece no código.
+Os resultados e o link da execução remota do SHA final serão registrados na
+descrição e nos checks do PR #24; revisão externa permanece pendente.
+
+Smoke final repetido no projeto negocia-pr24-smoke, API local 18007, com imagem
+reconstruída do código corrigido: Compose válido, três healthchecks saudáveis,
+migrations duas vezes (segunda sem pendência), chave sintética inicializada duas
+vezes, UID 10001 e readiness HTTP 200. O teste local de parada de dependências
+continua não executado após a rejeição automática já registrada. Os projetos
+isolados permanecem disponíveis; não se usou método alternativo para contornar
+uma parada rejeitada pela política automática.
