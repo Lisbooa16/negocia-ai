@@ -1412,3 +1412,7 @@ A proveniência preserva a resolução inteira. Ver [NEG-34](docs/NEG-34-entrega
 PaymentCalculator.calculate(discount, PaymentMode.INSTALLMENTS, 12) produz plano
 ou PricingRejection, com entrada omitida calculada por teto e centavos residuais
 nas primeiras parcelas. Ver [NEG-35](docs/NEG-35-entrega.md).
+
+PaymentScheduler.generate(plan, first_payment_date) retorna calendário mensal com
+âncora original e NO_ADJUSTMENT; data comercial deriva da resolução. Ver
+[ADR-023](docs/adr/ADR-023-payment-schedule.md) e [NEG-36](docs/NEG-36-entrega.md).
