@@ -53,3 +53,27 @@ def test_terminal_cannot_reopen(session):
 def test_clock_cannot_regress(session):
     with pytest.raises(NegotiationError, match="invalid_clock"):
         session.expired(session.opened_at - timedelta(microseconds=1))
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        SessionStatus.OPEN,
+        SessionStatus.ELIGIBILITY_CHECKED,
+        SessionStatus.OFFER_GENERATED,
+        SessionStatus.NEGOTIATING,
+    ],
+)
+@pytest.mark.parametrize("target", list(SessionStatus))
+def test_complete_current_transition_matrix(session, origin, target):
+    from dataclasses import replace
+
+    from modules.negotiation.domain.session import TRANSITIONS
+
+    current = replace(session, status=origin)
+    if target == SessionStatus.CLOSED or target in TRANSITIONS[origin]:
+        changed = current.transition(target, 1, current.opened_at)
+        assert changed.version == 2 and changed.status == target
+    else:
+        with pytest.raises(NegotiationError, match="invalid_transition"):
+            current.transition(target, 1, current.opened_at)

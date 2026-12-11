@@ -36,6 +36,10 @@ class CounterRepository(Protocol):
         self, context: ConsumerContext, command: GenerateCounterCommand
     ) -> dict[str, object]: ...
 
+    def handoff(
+        self, context: ConsumerContext, session_id: UUID, expected: int, key: UUID
+    ) -> dict[str, object]: ...
+
 
 class GenerateCounterOffer:
     def __init__(self, repository: CounterRepository):
@@ -49,3 +53,17 @@ class GenerateCounterOffer:
             raise NegotiationError("invalid_request", 400)
         command.__post_init__()
         return self.repository.counter(context, command)
+
+
+class RequestHandoff:
+    def __init__(self, repository: CounterRepository):
+        self.repository = repository
+
+    def execute(
+        self, context: ConsumerContext, session_id: UUID, expected: int, key: UUID
+    ) -> dict[str, object]:
+        require_consumer(context)
+        identifiers(session_id, key)
+        if type(expected) is not int or expected < 1:
+            raise NegotiationError("invalid_request", 400)
+        return self.repository.handoff(context, session_id, expected, key)

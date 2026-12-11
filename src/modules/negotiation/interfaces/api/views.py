@@ -42,7 +42,20 @@ class NegotiationView(ConsumerView):
     permission_classes = (ConsumerPermission,)
     audit_action = "negotiation.read"
 
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if request.method == "POST" and type(request.data) is not dict:
+            raise NegotiationError("invalid_request", 400)
+
     def handle_exception(self, exc):
+        from modules.debts.domain.exceptions import FinancialStateUnavailableError
+        from modules.negotiation.domain.contracts import InvalidPricingError
+        from modules.policy.domain.exceptions import PolicyStateUnavailableError
+
+        if isinstance(
+            exc, (FinancialStateUnavailableError, PolicyStateUnavailableError, InvalidPricingError)
+        ):
+            exc = NegotiationError("negotiation_state_unavailable", 503)
         if isinstance(exc, NegotiationError):
             exc = ConsumerAccessError(exc.code, exc.status)
         return super().handle_exception(exc)
@@ -265,6 +278,7 @@ class HandoffView(NegotiationView):
         parameters=[KEY_HEADER, *HEADERS],
     )
     def post(self, request, session_id):
+        from modules.negotiation.application.counteroffers import RequestHandoff
         from modules.negotiation.infrastructure.offers import DjangoOfferRepository
 
         context = self.context(request)
@@ -275,7 +289,7 @@ class HandoffView(NegotiationView):
         ):
             raise NegotiationError("invalid_request", 400)
         return Response(
-            DjangoOfferRepository().handoff(
+            RequestHandoff(DjangoOfferRepository()).execute(
                 context, session_id, request.data["expected_session_version"], self.key(request)
             )
         )

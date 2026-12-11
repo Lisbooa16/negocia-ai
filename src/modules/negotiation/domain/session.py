@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
+from types import MappingProxyType
 from uuid import UUID
 
 
@@ -26,6 +27,17 @@ class SessionStatus(StrEnum):
 
 OPERATING = tuple(
     SessionStatus(x) for x in ("OPEN", "ELIGIBILITY_CHECKED", "OFFER_GENERATED", "NEGOTIATING")
+)
+
+TRANSITIONS = MappingProxyType(
+    {
+        SessionStatus.OPEN: frozenset({SessionStatus.ELIGIBILITY_CHECKED}),
+        SessionStatus.ELIGIBILITY_CHECKED: frozenset({SessionStatus.OFFER_GENERATED}),
+        SessionStatus.OFFER_GENERATED: frozenset(
+            {SessionStatus.NEGOTIATING, SessionStatus.OFFER_GENERATED}
+        ),
+        SessionStatus.NEGOTIATING: frozenset({SessionStatus.NEGOTIATING}),
+    }
 )
 
 
@@ -95,18 +107,11 @@ class NegotiationSession:
         expired = self.expired(now)
         if self.status not in OPERATING:
             raise NegotiationError("session_terminal")
-        allowed = {
-            SessionStatus.OPEN: {SessionStatus.ELIGIBILITY_CHECKED},
-            SessionStatus.ELIGIBILITY_CHECKED: {SessionStatus.OFFER_GENERATED},
-            SessionStatus.OFFER_GENERATED: {
-                SessionStatus.NEGOTIATING,
-                SessionStatus.OFFER_GENERATED,
-            },
-            SessionStatus.NEGOTIATING: {SessionStatus.NEGOTIATING},
-        }
+        if not isinstance(target, SessionStatus):
+            raise NegotiationError("invalid_transition")
         if expired:
             if target is not SessionStatus.EXPIRED:
                 raise NegotiationError("session_expired")
-        elif target is not SessionStatus.CLOSED and target not in allowed[self.status]:
+        elif target is not SessionStatus.CLOSED and target not in TRANSITIONS[self.status]:
             raise NegotiationError("invalid_transition")
         return replace(self, status=target, version=self.version + 1, updated_at=now)

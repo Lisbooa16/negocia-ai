@@ -153,7 +153,8 @@ def test_sql_constraints_and_immutable_events(world):
     result = StartNegotiation(DjangoSessionRepository()).execute(actor, row.id, uuid4())
     with pytest.raises(IntegrityError) as error, transaction.atomic():
         NegotiationSession.objects.filter(id=result.session.id).update(version=0)
-    assert error.value.__cause__.diag.constraint_name == "neg_session_version"
+    assert error.value.__cause__.diag.constraint_name == "neg_session_lifecycle"
+    assert error.value.__cause__.sqlstate == "23514"
     with pytest.raises(IntegrityError) as error, transaction.atomic():
         NegotiationEvent.objects.update(state_after="CLOSED")
     assert error.value.__cause__.diag.constraint_name == "neg_append_only"
