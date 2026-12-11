@@ -97,3 +97,46 @@ class NegotiationCommand(models.Model):
                 condition=Q(operation__in=["START", "CLOSE"]), name="neg_command_operation"
             ),
         ]
+
+
+class EligibilityDecision(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4)
+    tenant_id = models.UUIDField()
+    customer_id = models.UUIDField()
+    debt_id = models.UUIDField()
+    session_id = models.UUIDField()
+    reason = models.CharField(max_length=40)
+    balance_version = models.PositiveBigIntegerField()
+    policy_version_id = models.UUIDField(null=True)
+    as_of = models.DateTimeField()
+    business_date = models.DateField()
+    actor_verification_id = models.UUIDField()
+
+    class Meta:
+        constraints: ClassVar = [
+            models.CheckConstraint(
+                condition=Q(
+                    reason__in=[
+                        "ELIGIBLE",
+                        "SESSION_EXPIRED",
+                        "SESSION_TERMINAL",
+                        "DEBT_NOT_OPEN",
+                        "NON_POSITIVE_BALANCE",
+                        "UNSUPPORTED_CURRENCY",
+                        "INACTIVE_CHAIN",
+                        "ACTIVE_AGREEMENT",
+                        "NO_APPLICABLE_POLICY",
+                        "POLICY_CONFLICT",
+                        "AGREEMENT_CHECK_UNAVAILABLE",
+                    ]
+                ),
+                name="neg_decision_reason",
+            ),
+            models.CheckConstraint(
+                condition=Q(balance_version__gte=1), name="neg_decision_balance"
+            ),
+            models.CheckConstraint(
+                condition=~Q(reason="ELIGIBLE") | Q(policy_version_id__isnull=False),
+                name="neg_decision_selected",
+            ),
+        ]

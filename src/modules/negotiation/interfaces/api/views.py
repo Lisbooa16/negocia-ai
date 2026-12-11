@@ -18,7 +18,7 @@ from modules.negotiation.application.sessions import (
 from modules.negotiation.domain.session import NegotiationError
 from modules.negotiation.infrastructure.sessions import DjangoSessionRepository
 
-from .serializers import CloseRequest, SessionResponse
+from .serializers import CloseRequest, EligibilityResponse, SessionResponse
 
 KEY_HEADER = OpenApiParameter("Idempotency-Key", UUID, OpenApiParameter.HEADER, required=True)
 
@@ -113,3 +113,29 @@ class CloseView(NegotiationView):
             self.key(request),
         )
         return Response(response(result))
+
+
+class EligibilityView(NegotiationView):
+    audit_action = "negotiation.eligibility"
+
+    @extend_schema(request=CloseRequest, responses={200: EligibilityResponse, **ERRORS})
+    def post(self, request, session_id):
+        from modules.negotiation.application.eligibility import (
+            EligibilityReason,
+            EvaluateEligibility,
+        )
+        from modules.negotiation.infrastructure.eligibility import DjangoEligibilityRepository
+
+        context = self.context(request)
+        self.empty_query(request)
+        if (
+            set(request.data) != {"expected_session_version"}
+            or type(request.data["expected_session_version"]) is not int
+        ):
+            raise NegotiationError("invalid_request", 400)
+        result = EvaluateEligibility(DjangoEligibilityRepository()).execute(
+            context, session_id, request.data["expected_session_version"]
+        )
+        if result.reason is EligibilityReason.AGREEMENT_CHECK_UNAVAILABLE:
+            raise NegotiationError("agreement_check_unavailable", 503)
+        return Response(EligibilityResponse(result).data)

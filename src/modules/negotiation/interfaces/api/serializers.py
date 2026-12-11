@@ -15,3 +15,11 @@ class SessionResponse(serializers.Serializer):
 
 class CloseRequest(serializers.Serializer):
     expected_session_version = serializers.IntegerField(min_value=1)
+
+
+class EligibilityResponse(serializers.Serializer):
+    id = serializers.UUIDField()
+    session_id = serializers.UUIDField()
+    reason = serializers.CharField()
+    as_of = serializers.DateTimeField()
+    business_date = serializers.DateField()
