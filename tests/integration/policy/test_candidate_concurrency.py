@@ -7,9 +7,6 @@ import pytest
 from django.db import connection, connections, transaction
 
 from modules.debts.infrastructure.django.models import Portfolio
-from modules.debts.infrastructure.repositories.django_balance_repository import (
-    DjangoBalanceRepository,
-)
 from modules.identity.domain.exceptions import AccessDeniedError
 from modules.identity.infrastructure.django.models import Membership
 from modules.policy.domain.policy_candidate import CandidateSearchStatus as Status
@@ -23,7 +20,7 @@ from modules.policy.infrastructure.repositories.django_policy_repository import 
 from modules.tenancy.infrastructure.django.models import Creditor, Tenant
 from tests.integration.debts.test_portfolio_concurrency import wait_for_lock
 
-from .candidate_helpers import NOW, policy, scenario, version
+from .candidate_helpers import NOW, apply_balance_update, policy, scenario, version
 from .test_candidates import balance_command, find
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -52,7 +49,7 @@ def test_matching_serializes_with_authoritative_writers(world, change, winner):
         with transaction.atomic():
             Tenant.objects.select_for_update().get(pk=s.tenant.id)
             if change == "balance":
-                DjangoBalanceRepository().apply_update(s.context, s.debt.id, balance_command())
+                apply_balance_update(s, balance_command())
             elif change == "publication":
                 DjangoPolicyRepository(lambda: NOW - timedelta(seconds=1)).publish_version(
                     s.context, root.id, draft.id

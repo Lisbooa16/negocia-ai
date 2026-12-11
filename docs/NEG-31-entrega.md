@@ -15,7 +15,7 @@ Baseline extraído do log de Backend Validation: 2.454 testes aprovados,
 | Application | port `policy_candidate_repository.py`; caso de uso `find_applicable_policies.py` |
 | Infrastructure | `django_policy_candidate_repository.py`; `policy_history.py` compartilhado com `django_policy_repository.py` |
 | Identidade | `identity/domain/permissions.py`: `policy:candidates:read` para Manager e Operator |
-| Testes | unitários em `test_candidates.py`; integrações em `candidate_helpers.py`, `test_candidates.py`, `test_candidate_concurrency.py`, `test_candidate_integrity.py` |
+| Testes | unitários em `test_candidates.py`; integrações em `candidate_helpers.py`, `test_candidates.py`, `test_candidate_concurrency.py`, `test_candidate_integrity.py`, `test_candidate_financial_clock.py` |
 | Documentação | README, este relatório e ADR-020 |
 
 Os caminhos de domínio/application/infrastructure pertencem a `src/modules/policy/`;
@@ -55,7 +55,23 @@ Não há histórico ilimitado em Python, autorização por candidato ou truncame
 Testes de consultas com 1, 10 e 100 políticas, cada uma com três versões,
 verificam quantidade constante de queries e uma única consulta de hidratação.
 O custo SQL aumenta com o volume; não se promete tempo constante.
-Resultados medidos serão registrados ao concluir a execução.
+
+| Políticas / versões | Queries | Antes do P2 | Após o P2 |
+| --- | --- | --- | --- |
+| 1 / 3 | 13 | 34,16 ms | 43,48 ms |
+| 10 / 30 | 13 | 39,00 ms | 34,82 ms |
+| 100 / 300 | 13 | 106,39 ms | 89,32 ms |
+
+Medição real com CaptureQueriesContext e perf_counter, uma amostra por tamanho
+em cada execução. Na primeira havia outras suítes usando bancos independentes no
+mesmo servidor local; a segunda ocorreu após o P2 sem essas suítes concorrentes.
+Esses tempos não são SLA nem critério de aprovação no CI. As 13 consultas incluem
+controle transacional, autorização, locks e validações, além da seleção comercial.
+O teste exige uma única consulta de hidratação e quantidade constante de queries.
+Os 12 testes adicionais de integridade e esse benchmark passaram juntos (13 casos,
+19,13 s). Nessa execução isolada houve PytestWarning de statement timeout ao
+remover o banco de testes; não houve falha de assertion ou erro durante a seleção.
+A repetição após o P2 passou em 2,14 s sem avisos, preservando as 13 queries.
 
 Quinze testes de concorrência já aprovados em PostgreSQL real usam conexões
 independentes, Events e evidência de espera em pg_stat_activity. Cobrem ambas as
@@ -63,7 +79,7 @@ ordens de commit contra atualização financeira, publicação, desabilitação,
 inativação de credor/carteira, suspensão de tenant e revogação de Membership;
 um teste confirma independência entre tenants.
 
-## Validações locais
+## Validações locais completas anteriores ao ajuste P2
 
 Python 3.11.1, PostgreSQL 17.12 e Redis 7.4.12 reais, em Compose exclusivo.
 Integração e cobertura usam bancos distintos e Redis lógico 15/14; portas locais
@@ -77,18 +93,55 @@ Credenciais e chave usadas são sintéticas e exclusivas dos testes.
 | `uv run python manage.py makemigrations --check --dry-run` | nenhuma alteração |
 | `uv run python manage.py spectacular --validate --fail-on-warn` | aprovado |
 | `uv run pytest tests/unit` | 1.155 aprovados |
-| `uv run pytest tests/integration` | execução em andamento |
-| `uv run pytest --cov=src --cov-branch --cov-report=term-missing` | execução em andamento |
+| `uv run pytest tests/integration` | 1.431 aprovados em 589,96 s |
+| `uv run pytest --cov=src --cov-branch --cov-report=term-missing` | 2.586 aprovados em 819,05 s; cobertura global com branches 96% |
 | `uv run ruff check .` | aprovado |
-| `uv run ruff format --check .` | 481 arquivos formatados |
+| `uv run ruff format --check .` | 481 arquivos formatados antes do P2 |
 | `uv run mypy src` | 335 arquivos sem erros |
-| `uv run pre-commit run --all-files` | pendente de execução final |
+| `uv run pre-commit run --all-files` | aprovado |
 
 Smoke: build e healthchecks aprovados; migrations executadas duas vezes;
 inicialização da chave executada duas vezes; readiness 200; processo UID 10001.
 A revisão automática bloqueou o comando de interrupção temporária dos serviços
 para verificar outages; essa etapa não foi executada. Os três jobs existentes de
-CI permanecem preservados. O resultado do CI do NEG-31 ainda não foi confirmado.
+CI permanecem preservados. O commit de implementação `672ee3f` aprovou os três
+jobs no [workflow 48811377355](https://github.com/Lisbooa16/negocia-ai/actions/runs/48811377355),
+incluindo o teste de outages no runner Linux. Backend Validation confirmou
+2.586 testes aprovados em 204,47 s e 96% de cobertura global com branches.
+PR de revisão: [#22](https://github.com/Lisbooa16/negocia-ai/pull/22). A implementação
+inicial adicionou 132 casos: 64 unitários e 68 integrações, totalizando 2.586 testes.
+
+As primeiras execuções completas locais foram interrompidas para corrigir o
+endereço dos serviços: `localhost` levou 2.063,24 ms para um Redis PING neste
+Windows, enquanto `127.0.0.1` levou 10,35 ms. As execuções definitivas usam IPv4
+explícito, bancos separados e as mesmas imagens/configurações de serviços.
+Os comandos finais acrescentam `--reuse-db --create-db` para recriar os bancos
+de testes retidos, sem afetar bancos de desenvolvimento.
+
+## Revisão P2 — consistência temporal financeira
+
+O review identificou que locks não impedem regressão do relógio. A seleção agora
+exige `as_of >= max(debt.updated_at, snapshot.occurred_at)` após validar o instante
+UTC e antes de consultar políticas ou retornar inelegibilidade. Caso contrário,
+lança FinancialStateUnavailableError com mensagem estática. Não recupera saldo
+antigo, não corrige timestamps e não devolve candidatos parciais. Igualdade é válida.
+
+Fixtures financeiras foram alinhadas ao relógio fixo; atualizações de saldo usam
+um instante fixo anterior à avaliação. A implementação financeira de produção
+permanece inalterada. Foram adicionados 20 casos: ambos os timestamps em -1/0/+1
+microssegundo diante de FOUND, ausência e inelegibilidade; e uma atualização V2
+coerente avaliada antes/exatamente no instante financeiro. As rejeições verificam
+uma única captura de relógio e nenhuma consulta de políticas.
+
+Validação local após o P2: 88 integrações direcionadas aprovadas em 24,12 s,
+incluindo os 15 testes de concorrência; 1.155 unitários aprovados em 4,47 s;
+Ruff, formatação (483 arquivos) e Mypy (335 arquivos) aprovados. O conjunto final
+tem 2.606 testes: 1.155 unitários e 1.451 integrações; 152 casos acima do NEG-30.
+Os comandos completos locais acima são o baseline anterior ao P2; não são
+apresentados como uma nova execução integral após a correção. A nova execução
+integral com cobertura ocorre no Backend Validation do CI. O resultado final e
+o link da execução correspondente ficam registrados na descrição e nos checks
+do [PR #22](https://github.com/Lisbooa16/negocia-ai/pull/22), sem merge automático.
 
 ## Limitações e sequência
 

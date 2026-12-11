@@ -15,9 +15,6 @@ from modules.debts.domain.balance_version import BalanceReason, BalanceSource
 from modules.debts.domain.debt import DebtStatus
 from modules.debts.domain.exceptions import DebtNotFoundError, FinancialStateUnavailableError
 from modules.debts.infrastructure.django.models import Debt, DebtBalanceVersion, Portfolio
-from modules.debts.infrastructure.repositories.django_balance_repository import (
-    DjangoBalanceRepository,
-)
 from modules.identity.domain.exceptions import AccessDeniedError
 from modules.policy.domain.exceptions import InvalidPolicyError, PolicyStateUnavailableError
 from modules.policy.domain.policy_candidate import CandidateSearchStatus as Status
@@ -32,7 +29,7 @@ from modules.tenancy.infrastructure.django.models import Creditor, Tenant
 from tests.integration.debts.portfolio_helpers import create as create_portfolio
 from tests.integration.debts.portfolio_helpers import creditor as create_creditor
 
-from .candidate_helpers import NOW, START, policy, scenario, version
+from .candidate_helpers import NOW, START, apply_balance_update, policy, scenario, version
 
 pytestmark = pytest.mark.django_db
 
@@ -125,7 +122,7 @@ def test_preconditions(world, kind):
         model, row = (Creditor, s.creditor) if kind == "creditor" else (Portfolio, s.portfolio)
         model.objects.filter(pk=row.id).update(status="INACTIVE")
     else:
-        DjangoBalanceRepository().apply_update(s.context, s.debt.id, balance_command(kind))
+        apply_balance_update(s, balance_command(kind))
     result = find(s)
     assert result.status == Status.DEBT_NOT_ELIGIBLE
     assert result.reason is not None and not result.candidates and result.context is None
@@ -175,7 +172,7 @@ def test_current_balance_changes_candidates_without_cache(world):
     s = scenario(world)
     root = policy(s, criteria=SelectionCriteria(max_outstanding_amount=Decimal("5000")))
     assert find(s).status == Status.NO_APPLICABLE_POLICY
-    DjangoBalanceRepository().apply_update(s.context, s.debt.id, balance_command())
+    apply_balance_update(s, balance_command())
     result = find(s)
     assert result.context.balance_version == 2
     assert result.context.outstanding_amount == Decimal("4500")

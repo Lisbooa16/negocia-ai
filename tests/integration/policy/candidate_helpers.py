@@ -1,8 +1,13 @@
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
+from modules.debts.infrastructure.django.models import Debt, DebtBalanceVersion
+from modules.debts.infrastructure.repositories.django_balance_repository import (
+    DjangoBalanceRepository,
+)
 from modules.policy.domain.selection_criteria import SelectionCriteria
 from modules.policy.infrastructure.django.models import NegotiationPolicy, NegotiationPolicyVersion
 from modules.policy.infrastructure.repositories.django_policy_candidate_repository import (
@@ -21,6 +26,9 @@ def scenario(world, tenant_b=False):
     tenant, actor = (b, users["mb"]) if tenant_b else (a, users["ma"])
     parent, _customer, grouping, contract = setup(tenant, actor)
     debt = create_debt(tenant, contract, grouping, actor)
+    # The trusted evaluation clock must follow registration and financial writes.
+    Debt.objects.filter(pk=debt.id).update(created_at=START, updated_at=START)
+    DebtBalanceVersion.objects.filter(debt_id=debt.id).update(occurred_at=START)
     return SimpleNamespace(
         tenant=tenant,
         actor=actor,
@@ -31,6 +39,15 @@ def scenario(world, tenant_b=False):
         context=TenantContext(tenant.id, actor.pk),
         repo=DjangoPolicyCandidateRepository(lambda: NOW),
     )
+
+
+def apply_balance_update(s, command):
+    with patch(
+        "modules.debts.infrastructure.repositories.django_balance_repository.datetime",
+        wraps=datetime,
+    ) as clock:
+        clock.now.return_value = NOW - timedelta(seconds=1)
+        return DjangoBalanceRepository().apply_update(s.context, s.debt.id, command)
 
 
 def policy(

@@ -82,6 +82,8 @@ class DjangoPolicyCandidateRepository:
                 utc(now)
             except InvalidPolicyError:
                 raise PolicyStateUnavailableError("Inconsistent selection clock") from None
+            if now < max(debt.updated_at, snapshot.occurred_at):
+                raise FinancialStateUnavailableError("Inconsistent financial evaluation clock")
             reason = self._ineligibility(debt)
             if reason is not None:
                 return PolicyCandidateSet(None, (), CandidateSearchStatus.DEBT_NOT_ELIGIBLE, reason)

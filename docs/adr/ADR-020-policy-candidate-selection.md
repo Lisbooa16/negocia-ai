@@ -53,6 +53,12 @@ financeiras. UTC governa vigência; ZoneInfo(settings.BUSINESS_TIME_ZONE) govern
 data comercial. A configuração existente é America/Sao_Paulo.
 Em 2026-12-11T02:59:59Z a data é 10/12; em 03:00:00Z passa a 11/12.
 Relógio inválido ou anterior à atualização da política gera indisponibilidade.
+Após validar o instante UTC, exige-se também
+`as_of >= max(debt.updated_at, snapshot.occurred_at)`. Regressão em relação a
+qualquer timestamp financeiro gera FinancialStateUnavailableError antes do
+matching e de qualquer retorno normal de inelegibilidade. Igualdade é permitida;
+não há fallback para snapshot antigo. Locks garantem a leitura coerente, mas
+não corrigem regressão do relógio. Essa proteção atende ao P2 do review do PR #22.
 
 ## SQL e semântica temporal
 
@@ -126,7 +132,8 @@ from modules.policy.infrastructure.repositories.django_policy_candidate_reposito
 
 context = TenantContext(UUID("<tenant-uuid>"), actor_id=123)
 result = FindApplicablePolicies(DjangoPolicyCandidateRepository()).execute(
-    context=context, debt_id=UUID("<debt-uuid>"),
+    context=context,
+    debt_id=UUID("<debt-uuid>"),
 )
 # result.status; result.context; result.candidates (tuple)
 ```
@@ -141,14 +148,20 @@ from modules.policy.domain.selection_criteria import SelectionCriteria
 
 assert calculate_overdue_days(due_date=date(2026, 12, 1), business_date=date(2026, 12, 11)) == 10
 assert SelectionCriteria(30, 90, Decimal("1000"), Decimal("5000")).matches(
-    overdue_days=30, outstanding_amount=Decimal("4500"),
+    overdue_days=30,
+    outstanding_amount=Decimal("4500"),
 )
 ```
 
 Regressões e medições reproduzíveis com PostgreSQL 17 e Redis 7.4:
 
 ```powershell
+$env:TEST_DATABASE_URL = "postgresql://negocia:synthetic-neg31@127.0.0.1:55431/negocia_neg31"
+$env:TEST_REDIS_URL = "redis://127.0.0.1:56331/15"
+# Serviços de teste PostgreSQL 17 e Redis 7.4 devem estar disponíveis nessas portas.
+# A credencial acima é exclusivamente sintética; ajuste para seu ambiente isolado.
 uv run pytest tests/unit/policy/test_candidates.py
 uv run pytest tests/integration/policy/test_candidates.py tests/integration/policy/test_candidate_concurrency.py tests/integration/policy/test_candidate_integrity.py
+uv run pytest tests/integration/policy/test_candidate_financial_clock.py
 uv run pytest tests/integration/policy/test_candidates.py -k query_count -s
 ```
