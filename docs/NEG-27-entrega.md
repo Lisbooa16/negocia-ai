@@ -134,14 +134,44 @@ V1s e SUCCESS, targets e ausência de órfãos são verificadas.
 
 ## Validação
 
-Resultados finais serão preenchidos após a conclusão das execuções gerais.
-Já concluídos: 840 testes unitários; 149 integrações focadas; Django check;
-makemigrations sem pendências; spectacular sem warnings; Ruff e Mypy (315 arquivos).
+Baseline preservado: 1.794 testes, sendo 717 unitários e 1.077 integrações.
+Foram adicionados **273 testes: 123 unitários e 150 integrações**. Total:
+**2.067 testes — 840 unitários e 1.227 integrações**.
+
+| Validação | Resultado real |
+| --- | --- |
+| uv sync --locked | Aprovado localmente e no CI |
+| Django check | Aprovado localmente e no CI |
+| makemigrations --check --dry-run | Nenhuma alteração pendente, local e CI |
+| spectacular --validate --fail-on-warn | Aprovado sem warnings, local e CI |
+| pytest tests/unit | 840 aprovados localmente, sem serviços; aprovado no CI |
+| Integração focada inicial | 149 aprovados em PostgreSQL 17/Redis 7.4 isolados |
+| Suíte completa com cobertura, CI Linux/Python 3.11.1 | 2.067 aprovados, nenhum skip, 208,92 segundos |
+| Cobertura global de statements/branches | 96%; 5.860 statements, 165 não executados; 1.026 branches, 62 parciais |
+| Cobertura policy | Domain/application/repositório/views: 100%; serializers: 99%, um ramo parcial |
+| Ruff check e format --check | Aprovados localmente e no CI |
+| Mypy | 315 arquivos sem erros, local e CI |
+| pre-commit run --all-files | Todos os hooks aprovados, local e CI |
+| Docker Compose isolado | Build, serviços saudáveis, migrations duas vezes, âncora CPF duas vezes, PostgreSQL/Redis e usuário UID 10001 verificados localmente |
+| Docker Smoke Test no CI | Aprovado, inclusive indisponibilidade/restauração de Redis/PostgreSQL e healthchecks |
+
+Os três jobs originais passaram no commit de implementação `776649e`:
+Fast quality checks, Backend Validation e Docker Smoke Test. Evidência:
+[execução 48684241650](https://github.com/Lisbooa16/negocia-ai/actions/runs/48684241650),
+[PR #18](https://github.com/Lisbooa16/negocia-ai/pull/18).
+
+O Compose local usa o projeto exclusivo `neg27-validation`, portas 18027/55427/
+56327, volume próprio e credenciais/chave sintéticas. Execuções locais separadas
+usam bancos e DBs Redis exclusivos, sem flushdb nem acesso a dados de produção.
+Migrations foram exercitadas em banco vazio, upgrade populado até NEG-25 e dois
+ciclos de reverse/reapply preservando histórico financeiro, ImportBatch, identidades,
+sessões de consumidores, sessão administrativa, auditoria e FKs anteriores.
 
 A primeira execução com cobertura no Windows sofreu access violation nativa no
 processo Python durante coleta de lixo, antes de concluir. A validação com cobertura
-foi transferida para Linux em contêiner Python 3.11.1, alinhado ao CI. Não foi contado
-como sucesso nem atribuído a uma falha de assert da aplicação.
+foi transferida para Linux em contêiner Python 3.11.1, alinhado ao CI. A evidência
+completa de cobertura acima é do CI. A tentativa Windows não foi contada como
+sucesso nem atribuída a uma falha de assert da aplicação.
 
 ## Limitações e preparação para NEG-28
 
