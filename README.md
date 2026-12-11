@@ -1236,3 +1236,59 @@ uv run pre-commit run --all-files
 Testes de locks usam conexões PostgreSQL independentes, barreiras e espera de locks
 observada no servidor. Testes de entrega incluem commits reais além de captura de
 callbacks. SQLite não é evidência de concorrência. Nenhum teste usa flushdb.
+
+
+## NEG-27 — Cadastro de políticas de negociação
+
+O módulo `policy` cadastra políticas gerais por credor (`portfolio_id=null`) ou
+específicas de carteira. A identidade `NegotiationPolicy` permanece estável;
+termos comerciais e critérios ficam em `NegotiationPolicyVersion` imutáveis.
+A criação produz `enabled=true`, V1 `DRAFT`, `published_at=null`.
+**Nenhuma política é aplicável sem uma versão publicada.** Publicação e revisões
+serão implementadas no NEG-28; seleção e conflitos ficam nos NEG-31/32.
+
+| Endpoint | Manager | Operator |
+| --- | --- | --- |
+| `POST /api/v1/tenants/{tenant_id}/policies/` | Criar | Negado |
+| `GET /api/v1/tenants/{tenant_id}/policies/` | Listar | Listar |
+| `GET /api/v1/tenants/{tenant_id}/policies/{policy_id}/` | Consultar | Consultar |
+
+Autorização exige usuário, tenant e Membership ativos, sessão administrativa e
+CSRF nas escritas. Credor e carteira devem estar ativos e vinculados ao tenant/
+credor autorizado; consultas históricas aceitam pais inativos. Não há bypass de
+superuser nem acesso comercial por sessão de consumidor. PATCH/PUT/DELETE não
+são disponibilizados. Respostas usam `no-store, private` e `X-Correlation-ID`.
+
+Payload exige `creditor_id`, `external_reference`, `name`, `terms`, `criteria` e
+`priority` (0..1000); aceita `portfolio_id`, `effective_from`, `effective_until`
+opcionais/nulos. Objetos aninhados rejeitam campos desconhecidos. Termos exigem:
+
+- `discount_min_pct <= discount_initial_pct <= discount_max_pct`, de 0 a 99,99%.
+- `max_installments`: 1..24; `min_installment_amount`: positivo Decimal(18,2).
+- `min_down_payment_pct`: 0..99,99%; deve ser zero se máximo de parcelas for 1.
+- `first_payment_max_days`: 0..365; `offer_expiry_hours`: 1..168; `currency`: BRL.
+
+Valores monetários e percentuais são strings JSON, sem expoentes, NaN, infinitos,
+arredondamento ou mais de duas casas. Respostas têm duas casas. Inteiros rejeitam
+bool/float/string. Critérios opcionais: min/max_overdue_days (0..2^31-1) e
+min/max_outstanding_amount (positivo), inclusivos e ordenados; null é sem limite.
+Vigências exigem timezone explícito; são normalizadas para UTC e fim > início.
+Prioridade é obrigatória, sem desempate automático. À vista é pagamento único,
+sem entrada e sem mínimo de parcela; entrada parcelada será pagamento adicional,
+não contado como parcela. O MVP não calcula valores nem configura juros.
+
+Listagem filtra `creditor_id`, `portfolio_id`, `enabled=true|false`, com `offset=0`,
+`limit=20`, máximo 100. Ordenação `created_at,id`, paginação SQL e carga em lote da
+última revisão. Filtro UUID externo/inexistente retorna página vazia. Ausência de
+`portfolio_id` inclui todos os escopos; não há filtro especial para escopo geral.
+
+Policy + V1 + auditoria obrigatória `policy.create` (alvo POLICY) são atômicos.
+Locks seguem Tenant → User → Membership → Creditor → Portfolio → Policy → Version.
+Constraints PostgreSQL protegem relações compostas, unicidade por credor e limites
+financeiros. SQLite não comprova integridade composta ou concorrência. SQL
+privilegiado pode modificar registros e numeric com escala fixa pode arredondar;
+a rejeição de escala é garantida nas fronteiras normais da aplicação.
+
+Detalhes: [ADR-016](docs/adr/ADR-016-negotiation-policy-foundation.md) e
+[relatório de entrega](docs/NEG-27-entrega.md). OpenAPI documenta os três endpoints,
+CSRF, erros, filtros e exemplos; restrição de documentação em produção preservada.

@@ -40,6 +40,13 @@ from modules.identity.infrastructure.repositories.membership_management import (
     MembershipNotFoundError,
 )
 from modules.identity.infrastructure.security.audit import security_event
+from modules.policy.domain.exceptions import (
+    DuplicatePolicyError,
+    InvalidPolicyError,
+    PolicyNotFoundError,
+    PolicyRelationshipError,
+    PolicyStateUnavailableError,
+)
 from modules.tenancy.application.tenant_context import TenantContext
 from modules.tenancy.domain.exceptions import (
     CreditorNotFoundError,
@@ -146,6 +153,16 @@ def exception_handler(exc, context):
         )
         return Response({"code": "permission_denied", "detail": "Permission denied."}, status=403)
     mapping = (
+        (PolicyNotFoundError, 404, "not_found", "Policy not found."),
+        (DuplicatePolicyError, 409, "conflict", "Policy already exists for creditor."),
+        (InvalidPolicyError, 400, "invalid_payload", "Invalid policy attributes."),
+        (PolicyRelationshipError, 409, "conflict", "Resources incompatible or inactive."),
+        (
+            PolicyStateUnavailableError,
+            503,
+            "policy_state_unavailable",
+            "Policy history temporarily unavailable.",
+        ),
         (ContractNotFoundError, 404, "not_found", "Contract not found."),
         (DebtNotFoundError, 404, "not_found", "Debt not found."),
         (DuplicateContractError, 409, "conflict", "Contract already exists for creditor."),
@@ -200,6 +217,7 @@ def exception_handler(exc, context):
                     PortfolioNotFoundError,
                     ContractNotFoundError,
                     DebtNotFoundError,
+                    PolicyNotFoundError,
                 ),
             ):
                 security_event(
@@ -217,6 +235,9 @@ def exception_handler(exc, context):
             if isinstance(
                 exc,
                 (
+                    DuplicatePolicyError,
+                    InvalidPolicyError,
+                    PolicyRelationshipError,
                     DuplicateReferenceError,
                     DuplicatePortfolioError,
                     DuplicateContractError,
@@ -238,6 +259,7 @@ def exception_handler(exc, context):
                     if isinstance(
                         exc,
                         (
+                            DuplicatePolicyError,
                             DuplicateReferenceError,
                             DuplicateCustomerError,
                             DuplicatePortfolioError,
@@ -270,11 +292,12 @@ def exception_handler(exc, context):
     if (
         response is not None
         and response.status_code in (400, 415)
-        and getattr(context["request"], "audit_action", None) == "import.complete"
+        and getattr(context["request"], "audit_action", None)
+        in ("import.complete", "policy.create")
     ):
         request = context["request"]
         security_event(
-            "import.complete",
+            request.audit_action,
             actor_id=request._request.user.pk if request._request.user.is_authenticated else None,
             tenant_id=authorized_audit_tenant(request),
             result="rejected",

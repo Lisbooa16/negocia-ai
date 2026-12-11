@@ -11,6 +11,7 @@ env = environ.Env()
 
 DEBUG = False
 INSTALLED_APPS = [
+    "modules.policy.infrastructure.django.apps.PolicyConfig",
     "modules.consumer_access.infrastructure.django.apps.ConsumerAccessConfig",
     "modules.audit.infrastructure.django.apps.AuditConfig",
     "django.contrib.auth",

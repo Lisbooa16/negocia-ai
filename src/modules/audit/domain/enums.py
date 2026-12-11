@@ -16,6 +16,7 @@ class AuditActorKind(StrEnum):
 
 
 class AuditAction(StrEnum):
+    POLICY_CREATE = "policy.create"
     CONSUMER_ACCESS_REQUEST = "consumer.access.request"
     CONSUMER_VERIFICATION_CONFIRM = "consumer.verification.confirm"
     CONSUMER_VERIFICATION_REVOKE = "consumer.verification.revoke"
@@ -69,6 +70,7 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    POLICY = "POLICY"
     CONSUMER_VERIFICATION = "CONSUMER_VERIFICATION"
     CONSUMER_GRANT = "CONSUMER_GRANT"
     CONSUMER_SESSION = "CONSUMER_SESSION"
