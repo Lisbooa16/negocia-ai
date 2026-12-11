@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier, Event
 
 import pytest
@@ -8,7 +9,7 @@ from modules.audit.infrastructure.django.models import AuditEvent
 from modules.debts.infrastructure.django.models import Portfolio
 from modules.identity.domain.exceptions import AccessDeniedError
 from modules.identity.infrastructure.django.models import Membership, User
-from modules.policy.application.version_commands import CreateVersionCommand
+from modules.policy.application.version_commands import CreateVersionCommand, VersionFilters
 from modules.policy.domain.exceptions import PolicyRelationshipError, PolicyVersionConflictError
 from modules.policy.domain.selection_criteria import SelectionCriteria
 from modules.policy.infrastructure.django.models import NegotiationPolicy, NegotiationPolicyVersion
@@ -250,3 +251,74 @@ def test_reactivation_and_parent_deactivation_are_serialized(world, parent_kind,
     assert AuditEvent.objects.filter(action="policy.status.change", outcome="SUCCESS").count() == (
         2 if winner == "reactivate" else 1
     )
+
+
+@pytest.mark.parametrize("operation", ["list", "detail", "effective"])
+@pytest.mark.parametrize("mutation", ["publish", "disable"])
+def test_read_keeps_root_history_and_selection_consistent(world, monkeypatch, operation, mutation):
+    from django.utils import timezone
+
+    a, _, users = world
+    root = create(a, users["ma"], creditor(a))
+    context = TenantContext(a.id, users["ma"].pk)
+    repo = DjangoPolicyRepository()
+    if mutation == "disable":
+        repo.publish_version(context, root.policy.id, root.latest_version.id)
+    before = NegotiationPolicy.objects.get(pk=root.policy.id)
+    ready, start = Event(), Event()
+    pids = []
+    original = DjangoPolicyRepository._validate_history
+
+    def mutate():
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                pids.append(cursor.fetchone()[0])
+            ready.set()
+            assert start.wait(10)
+            if mutation == "publish":
+                return DjangoPolicyRepository().publish_version(
+                    context, root.policy.id, root.latest_version.id
+                )
+            return DjangoPolicyRepository().change_status(context, root.policy.id, False)
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(mutate)
+        assert ready.wait(10)
+
+        def validate(self, selected_context, policy):
+            if self is not repo:
+                return original(self, selected_context, policy)
+            # The root has already been hydrated. Force the writer to attempt its
+            # commit at exactly the boundary that previously produced false 503s.
+            assert policy.updated_at == before.updated_at and policy.enabled
+            start.set()
+            wait_for_lock(pids[0])
+            assert not future.done()
+            original(self, selected_context, policy)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(DjangoPolicyRepository, "_validate_history", validate)
+            if operation == "list":
+                result = repo.list_versions(
+                    context, root.policy.id, VersionFilters(), 0, 20
+                ).results[0]
+            elif operation == "detail":
+                result = repo.get_version(context, root.policy.id, root.latest_version.id)
+            else:
+                # A future evaluation includes the concurrent publication if a
+                # torn read incorrectly observes it after reading the old root.
+                result = repo.get_effective_version(
+                    context, root.policy.id, timezone.now() + timedelta(days=1)
+                )
+        if operation == "effective" and mutation == "publish":
+            assert result is None
+        else:
+            assert result.status == ("DRAFT" if mutation == "publish" else "PUBLISHED")
+        future.result(15)
+    current = repo.get_version(context, root.policy.id, root.latest_version.id)
+    assert current.status == "PUBLISHED"
+    effective = repo.get_effective_version(context, root.policy.id, timezone.now())
+    assert (effective is None) == (mutation == "disable")

@@ -116,3 +116,34 @@ individual temporal resolution with chain eligibility and candidate precedence.
 Offers must retain the version identity/snapshot used for their decision.
 Calculations, debt matching, conflict resolution, existing-offer cancellation,
 payments, frontend, AI and scheduled-publication cancellation remain out of scope.
+
+
+## Review follow-up ? coherent administrative version reads (P2)
+
+PostgreSQL READ COMMITTED takes a new snapshot for each statement. A plain atomic
+block cannot make a previously hydrated policy.updated_at coherent with a later
+history check or make enabled coherent with a later effective-version selection.
+A valid concurrent publication could otherwise be reported as corrupt history.
+
+list_versions, get_version and get_effective_version now retain the existing
+authorized_operation Tenant ? User ? Membership locks from before reading the
+root through validation, counting/paging and final version selection. The read
+permission is unchanged; write=True here requests the existing lock boundary,
+not a mutation or a new permission. Authorization is revalidated under locks.
+All normal policy publishers, revision creators and enabled writers take the same
+Tenant lock, so none can commit between these read statements. No isolation-level
+change, retry, weakened integrity check or new lock ordering is introduced. This
+works inside enclosing transactions too; locks remain until the owning commit.
+
+The tradeoff is explicit: these administrative version reads serialize with
+other locked operations in the same tenant, including one another. The critical
+section remains bounded in application memory and contains no network calls.
+SQL chronology scans still cost proportionally to history size and should be
+monitored as histories grow. Privileged SQL bypassing the application lock
+protocol remains outside the guarantee. Different tenants remain independent.
+
+Six PostgreSQL regressions exercise list/detail/effective reads against publish
+and disable. Events coordinate a writer exactly after root hydration, before
+history validation. Independent connections and pg_stat_activity lock evidence
+prove the writer waits; the read returns the coherent pre-commit state, and a
+subsequent read observes the committed publication or disabled state.

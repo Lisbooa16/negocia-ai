@@ -343,7 +343,7 @@ class DjangoPolicyRepository:
         filters.__post_init__()
         validate_page(offset, limit)
         with authorized_operation(
-            actor_id, str(context.tenant_id), "policy:version:read", write=False
+            actor_id, str(context.tenant_id), "policy:version:read", write=True
         ):
             policy = self._read_policy(context, policy_id)
             rows = self._versions(context, policy_id).order_by("-version")
@@ -375,6 +375,9 @@ class DjangoPolicyRepository:
             raise PolicyStateUnavailableError("Policy history unavailable")
 
     def _read_policy(self, context, policy_id):
+        # Callers retain authorized_operation's Tenant-first locks through history
+        # validation AND version selection. Under READ COMMITTED, atomic() alone
+        # would allow a publisher/status writer to commit between these queries.
         rows = list(scope(context).filter(pk=policy_id))
         if not rows:
             raise PolicyNotFoundError("Policy not found")
@@ -392,7 +395,7 @@ class DjangoPolicyRepository:
         identity(policy_id)
         identity(version_id)
         with authorized_operation(
-            actor_id, str(context.tenant_id), "policy:version:read", write=False
+            actor_id, str(context.tenant_id), "policy:version:read", write=True
         ):
             policy = self._read_policy(context, policy_id)
             row = self._versions(context, policy_id).filter(pk=version_id).first()
@@ -411,7 +414,7 @@ class DjangoPolicyRepository:
         identity(policy_id)
         utc(as_of)
         with authorized_operation(
-            actor_id, str(context.tenant_id), "policy:version:read", write=False
+            actor_id, str(context.tenant_id), "policy:version:read", write=True
         ):
             policy = self._read_policy(context, policy_id)
             row = (

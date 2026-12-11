@@ -131,3 +131,23 @@ NEG-29/30 podem consumir limites tipados; NEG-31/32 podem combinar a resolu??o
 temporal individual com elegibilidade e preced?ncia. NEG-40/43 dever?o referenciar
 o UUID/snapshot da vers?o e decidir sobre ofertas existentes; versionar sozinho
 n?o revalida nem cancela ofertas. ADR-017 detalha os contratos e limites.
+
+
+## Corre??o da revis?o P2 ? consist?ncia de leitura concorrente
+
+As tr?s consultas de vers?es agora mant?m os locks Tenant-first da autoriza??o
+at? terminar a leitura do root, valida??o do hist?rico e sele??o/pagina??o.
+Publica??o, cria??o de revis?o e mudan?a de enabled n?o podem confirmar entre
+essas consultas. A checagem published_at <= policy.updated_at permanece ativa.
+N?o houve altera??o de permiss?o, isolamento global, API, schema ou migration.
+O custo ? serializar tamb?m essas leituras administrativas no mesmo tenant.
+
+Seis novos testes PostgreSQL usam conex?es independentes, Events e evid?ncia de
+lock para tentar publica??o/desabilita??o exatamente ap?s hidratar o root.
+Verificam a resposta coerente anterior ao commit e a leitura subsequente do novo
+estado, cobrindo listagem, detalhe e get_effective_version. O total passa para
+2.242 testes (879 unit?rios e 1.363 integra??es). Os seis testes concorrentes
+passaram em PostgreSQL 17 real, e os 879 unit?rios, Ruff e Mypy tamb?m passaram.
+A primeira tentativa local de integra??o ocorreu antes de o PostgreSQL terminar
+a inicializa??o e falhou na conex?o; essa tentativa n?o ? evid?ncia de sucesso.
+A su?te focada completa e o CI ser?o confirmados ap?s o push.

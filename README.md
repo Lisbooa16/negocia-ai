@@ -1343,3 +1343,11 @@ futuras devem referenciar a vers?o utilizada. N?o h? c?lculos financeiros aqui.
 
 Detalhes: [ADR-017](docs/adr/ADR-017-policy-versioning-and-publication.md) e
 [relat?rio de entrega](docs/NEG-28-entrega.md).
+
+
+As leituras administrativas de vers?es (listagem, detalhe e resolu??o temporal)
+ret?m os locks Tenant-first at? concluir valida??o e sele??o. Isso evita combinar
+um root antigo com uma publica??o ou altera??o de enabled concorrente sob
+READ COMMITTED. Essas leituras tamb?m serializam opera??es do mesmo tenant;
+a valida??o de integridade permanece ativa. SQL privilegiado fora desse protocolo
+n?o recebe essa garantia. Ver o acompanhamento P2 no ADR-017.
