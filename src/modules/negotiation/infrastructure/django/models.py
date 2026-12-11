@@ -65,6 +65,33 @@ class NegotiationEvent(models.Model):
 
     class Meta:
         constraints: ClassVar = [
+            models.CheckConstraint(
+                condition=Q(reason__isnull=True)
+                | Q(
+                    reason__in=[
+                        "ELIGIBLE",
+                        "SESSION_EXPIRED",
+                        "SESSION_TERMINAL",
+                        "DEBT_NOT_OPEN",
+                        "NON_POSITIVE_BALANCE",
+                        "UNSUPPORTED_CURRENCY",
+                        "INACTIVE_CHAIN",
+                        "ACTIVE_AGREEMENT",
+                        "NO_APPLICABLE_POLICY",
+                        "POLICY_CONFLICT",
+                        "AGREEMENT_CHECK_UNAVAILABLE",
+                        "NO_FEASIBLE_OFFER",
+                        "NO_FEASIBLE_COUNTEROFFER",
+                        "CONSUMER_REQUEST",
+                    ]
+                ),
+                name="neg_event_reason",
+            ),
+            models.UniqueConstraint(
+                fields=["session_id", "revision_id"],
+                condition=Q(kind="OFFER_EXPIRED"),
+                name="neg_event_expiry_unique",
+            ),
             models.UniqueConstraint(fields=["session_id", "seq"], name="neg_event_sequence_unique"),
             models.CheckConstraint(condition=Q(seq__gte=1), name="neg_event_sequence"),
             models.CheckConstraint(condition=Q(kind__in=list(EventType)), name="neg_event_kind"),

@@ -6,6 +6,7 @@ ROLE_PERMISSIONS = MappingProxyType(
     {
         MembershipRole.MANAGER: frozenset(
             {
+                "negotiation:history:read",
                 "policy:candidates:read",
                 "policy:resolve",
                 "policy:list",
@@ -44,6 +45,7 @@ ROLE_PERMISSIONS = MappingProxyType(
         ),
         MembershipRole.OPERATOR: frozenset(
             {
+                "negotiation:history:read",
                 "policy:candidates:read",
                 "policy:resolve",
                 "debt:history:read",

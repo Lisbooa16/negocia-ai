@@ -106,7 +106,7 @@ class DjangoEligibilityRepository(DjangoSessionRepository):
             business_date=now.astimezone(ZoneInfo(settings.BUSINESS_TIME_ZONE)).date(),
             actor_verification_id=authenticated.principal.verification_id,
         )
-        self.event(row, authenticated, EventType.ELIGIBILITY_EVALUATED, now, before)
+        self.event(row, authenticated, EventType.ELIGIBILITY_EVALUATED, now, before, reason=reason)
         consumer_event("negotiation.eligibility", authenticated.principal, row.id)
         return EligibilityResult(
             decision.id, row.id, reason, now, decision.business_date, resolution

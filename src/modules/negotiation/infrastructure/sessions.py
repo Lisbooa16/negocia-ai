@@ -63,6 +63,11 @@ class DjangoSessionRepository:
 
     @staticmethod
     def event(row, context, kind, now, before=None, revision_id=None, reason=None):
+        if revision_id is None and kind in (
+            EventType.OFFER_GENERATED,
+            EventType.COUNTER_OFFER_GENERATED,
+        ):
+            revision_id = row.current_revision_id
         row.event_seq += 1
         NegotiationEvent.objects.create(
             tenant_id=row.tenant_id,

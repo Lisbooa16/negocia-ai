@@ -5,6 +5,7 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from .health import liveness, readiness
 
 api_patterns: list[URLPattern | URLResolver] = [
+    path("tenants/", include("modules.negotiation.interfaces.api.staff_urls")),
     path("consumer/", include("modules.negotiation.interfaces.api.urls")),
     path("tenants/", include("modules.policy.interfaces.api.urls")),
     path("consumer/", include("modules.consumer_access.interfaces.api.urls")),

@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .history_views import ConsumerHistoryView
 from .views import (
     CloseView,
     CounterOfferView,
@@ -13,6 +14,7 @@ from .views import (
 )
 
 urlpatterns = [
+    path("negotiations/<uuid:session_id>/history/", ConsumerHistoryView.as_view()),
     path("negotiations/<uuid:session_id>/offers/refresh/", RefreshOfferView.as_view()),
     path("negotiations/<uuid:session_id>/offers/counter/", CounterOfferView.as_view()),
     path("negotiations/<uuid:session_id>/handoff/", HandoffView.as_view()),
