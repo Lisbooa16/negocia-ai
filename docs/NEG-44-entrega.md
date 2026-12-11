@@ -14,22 +14,22 @@ superuser. Staff não abre sessão nem emite consentimento. Respostas distintas:
 consumidor não recebe IDs de staff/credencial/auditoria; staff recebe somente
 actor_kind/correlation_id adicionais.
 
-Cursor after=seq, limit1..100; SQL escopado, limite+1, sem COUNT/histórico integral
+Cursor `after=seq`, `limit` 1..100; SQL escopado, limite+1, sem COUNT/histórico integral
 ou N+1. Índice unique(session,seq) atende paginação. Novas inserções não deslocam
 cursor. Quota Redis atômica existente (120/principal e 300/origem por300s), namespace
 com identidade staff separada; rede precede locks, reautorização obrigatória depois.
 Fail closed, Retry-After, no-store/private, Vary Cookie. Leitura auditada na transação.
 
-Migrations audit0020 e negotiation0011: motivos allowlist, evento de expiração
+Migrations audit 0020 e negotiation 0011: motivos allowlist, evento de expiração
 único por revisão. FKs compostas e imutabilidade de eventos já existem. Lock global:
 Tenant → ramo Consumer(Customer,Verification,Grant,ConsumerSession) ou
 Staff(User,Membership) → Debt/saldo → políticas/versões → NegotiationSession →
 decisões/revisões/opções/eventos/idempotência → Audit. IDs equivalentes ordenados.
 Tenant serializa writers compatíveis; não há rede em transações de negócio.
 
-269 testes de negociação aprovados em35,35s (unitários+integração), sem aviso.
-Medição Windows com PostgreSQL17 real: histórico1/100/1000 eventos utiliza14 queries
-em todos os casos, latências0,061004/0,044193/0,049836s. Não é SLA. Testes incluem
+269 testes de negociação aprovados em 35,35 s (unitários+integração), sem aviso.
+Medição Windows com PostgreSQL 17 real: histórico 1/100/1000 eventos utiliza 14 queries
+em todos os casos, latências 0,061004/0,044193/0,049836 s. Não é SLA. Testes incluem
 revogação, paginação, ausência de IDs internos e Membership atual Manager/Operator.
 Fluxo e2e completo adicionado para abertura/retomada, elegibilidade, initial/counter,
 supersessão, nova credencial, replay, handoff, close e histórico/auditoria.

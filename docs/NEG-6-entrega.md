@@ -74,3 +74,32 @@ Não se declara aceite integral enquanto faltar evidência obrigatória. Além d
 gates finais, ainda faltam cenários adicionais de concorrência de saldo/publicação,
 expiração e isolamento simultâneo entre tenants, e cobertura suficiente de todas
 as fronteiras novas. Acesso público bloqueado; gate real de acordos depende NEG-46.
+
+## Complemento de revisão
+
+PR em rascunho: https://github.com/Lisbooa16/negocia-ai/pull/25, destino develop.
+SHA 7ef34f2: Fast quality checks e Docker Smoke Test remotos aprovados no run
+48882546474; Backend Validation em execução na observação. Isso não valida o
+complemento posterior abaixo.
+
+Adicionada constraint `neg_session_runtime_status`: nem INSERT SQL/ORM alcança
+OFFER_ACCEPTED/AGREEMENT_CREATED/COMPLETED. Migration aditiva 0012; sete testes de
+integridade/estados reservados aprovados em 13,98 s. Catálogo canônico de estados
+permanece no domínio para evolução futura, sem caminho operacional atual.
+
+Ampliada concorrência para writers reais de saldo/publicação e independência entre
+tenants. Dezesseis corridas passaram em 28,48 s; duas corridas geração/expiração
+adicionais passaram em 12,97 s. Em ambos houve aviso de teardown Windows ao remover
+banco, sem falha de teste. Cenários usam pg_stat_activity/conexões independentes,
+não sleep isolado. Mensagens comerciais agora incluem motivos controlados de
+encerramento, expiração e inviabilidade.
+
+Smoke local dedicado: build, containers saudáveis, migrations aplicadas duas vezes,
+inicialização CPF duas vezes, UID 10001 e readiness 200. Indisponibilidade real será
+testada somente nos containers dedicados. Mypy 396 arquivos sem erros; unitários
+1492 aprovados em 29,16 s, sem serviços. Coleta atual: 3103 testes (128 adicionais
+ao baseline), sendo 1492 unitários e 1611 integrações. Coleta não é execução.
+
+Os cenários concorrentes citados como pendentes no registro anterior foram
+acrescentados. Permanecem pendentes cobertura final, matriz de todos os ramos
+novos e validação integral no SHA final. Nenhum merge ou alteração Jira.

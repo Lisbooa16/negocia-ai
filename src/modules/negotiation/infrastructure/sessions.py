@@ -63,6 +63,10 @@ class DjangoSessionRepository:
 
     @staticmethod
     def event(row, context, kind, now, before=None, revision_id=None, reason=None):
+        if reason is None and kind == EventType.SESSION_CLOSED:
+            reason = "CONSUMER_REQUEST"
+        if reason is None and kind == EventType.SESSION_EXPIRED:
+            reason = "SESSION_EXPIRED"
         if revision_id is None and kind in (
             EventType.OFFER_GENERATED,
             EventType.COUNTER_OFFER_GENERATED,

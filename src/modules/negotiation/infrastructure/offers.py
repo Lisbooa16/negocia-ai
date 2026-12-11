@@ -96,7 +96,14 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
                     )
                     result = self.present(row, revision, now, reason, resolution)
                 else:
-                    self.event(row, authenticated, EventType.NO_FEASIBLE_OPTION, now, row.status)
+                    self.event(
+                        row,
+                        authenticated,
+                        EventType.NO_FEASIBLE_OPTION,
+                        now,
+                        row.status,
+                        reason="NO_FEASIBLE_OFFER",
+                    )
                     result = {"reason": "NO_FEASIBLE_OFFER", "replayed": False}
                 self.save_command(
                     row, "REFRESH", command.key, intent, now, revision.id if revision else None
@@ -146,7 +153,14 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
                 search = counteroffer(resolution, command.budget, command.first_payment_date)
                 revision = None
                 if search.option is None:
-                    self.event(row, authenticated, EventType.NO_FEASIBLE_OPTION, now, row.status)
+                    self.event(
+                        row,
+                        authenticated,
+                        EventType.NO_FEASIBLE_OPTION,
+                        now,
+                        row.status,
+                        reason="NO_FEASIBLE_COUNTEROFFER",
+                    )
                     result = {"reason": "NO_FEASIBLE_COUNTEROFFER", "replayed": False}
                 else:
                     revision = self.persist_revision(

@@ -25,6 +25,10 @@ class NegotiationSession(models.Model):
 
     class Meta:
         constraints: ClassVar = [
+            models.CheckConstraint(
+                condition=Q(status__in=[*OPERATING, "EXPIRED", "CLOSED"]),
+                name="neg_session_runtime_status",
+            ),
             models.UniqueConstraint(
                 fields=["debt_id"], condition=Q(status__in=OPERATING), name="neg_one_operating_debt"
             ),

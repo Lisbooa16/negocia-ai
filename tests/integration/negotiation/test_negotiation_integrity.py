@@ -73,3 +73,17 @@ def test_session_composite_scope_rejects_cross_reference(world, change, constrai
         NegotiationSession.objects.create(**values)
     assert error.value.__cause__.sqlstate == "23503"
     assert error.value.__cause__.diag.constraint_name == constraint
+
+
+@pytest.mark.parametrize("status", ["OFFER_ACCEPTED", "AGREEMENT_CREATED", "COMPLETED"])
+def test_reserved_states_cannot_be_inserted_even_through_sql(world, status):
+    tenant, _, customer, *_ = world
+    row = debt(tenant, customer)
+    actor = context(tenant, customer)
+    StartNegotiation(DjangoSessionRepository()).execute(actor, row.id, uuid4())
+    values = NegotiationSession.objects.values().get()
+    values.update(id=uuid4(), status=status)
+    with pytest.raises(IntegrityError) as error, transaction.atomic():
+        NegotiationSession.objects.create(**values)
+    assert error.value.__cause__.sqlstate == "23514"
+    assert error.value.__cause__.diag.constraint_name == "neg_session_runtime_status"
