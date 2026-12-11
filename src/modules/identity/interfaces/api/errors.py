@@ -46,6 +46,7 @@ from modules.policy.domain.exceptions import (
     PolicyNotFoundError,
     PolicyRelationshipError,
     PolicyStateUnavailableError,
+    PolicyVersionConflictError,
 )
 from modules.tenancy.application.tenant_context import TenantContext
 from modules.tenancy.domain.exceptions import (
@@ -103,6 +104,26 @@ def exception_handler(exc, context):
         )
         return Response(data, status=status, headers=headers)
 
+    if isinstance(exc, (PolicyVersionConflictError, PolicyStateUnavailableError)):
+        request = context["request"]
+        unavailable = isinstance(exc, PolicyStateUnavailableError)
+        security_event(
+            getattr(request, "audit_action", "access.denied"),
+            actor_id=request._request.user.pk if request._request.user.is_authenticated else None,
+            tenant_id=authorized_audit_tenant(request),
+            result="persistence_failure" if unavailable else "rejected",
+        )
+        return Response(
+            {
+                "code": exc.code
+                if isinstance(exc, PolicyVersionConflictError)
+                else "policy_state_unavailable",
+                "detail": "Policy history temporarily unavailable."
+                if unavailable
+                else "Policy operation rejected.",
+            },
+            status=503 if unavailable else 409,
+        )
     if isinstance(exc, (BalanceConflictError, FinancialStateUnavailableError)):
         request = context["request"]
         unavailable = isinstance(exc, FinancialStateUnavailableError)
@@ -293,7 +314,13 @@ def exception_handler(exc, context):
         response is not None
         and response.status_code in (400, 415)
         and getattr(context["request"], "audit_action", None)
-        in ("import.complete", "policy.create")
+        in (
+            "import.complete",
+            "policy.create",
+            "policy.version.create",
+            "policy.version.publish",
+            "policy.status.change",
+        )
     ):
         request = context["request"]
         security_event(

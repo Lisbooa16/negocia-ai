@@ -166,3 +166,54 @@ class PolicyPageResponse(serializers.Serializer):
     offset = serializers.IntegerField()
     limit = serializers.IntegerField()
     results = PolicyResponse(many=True)
+
+
+class CreateVersionRequest(StrictSerializer):
+    expected_latest_version = StrictIntegerField(min_value=1, max_value=2**31 - 1)
+    terms = TermsSerializer()
+    criteria = CriteriaSerializer()
+    priority = StrictIntegerField(min_value=0, max_value=1000)
+    effective_from = AwareDateTimeField(required=False, allow_null=True, default=None)
+    effective_until = AwareDateTimeField(required=False, allow_null=True, default=None)
+
+
+class PublishVersionRequest(StrictSerializer):
+    pass
+
+
+class StrictBooleanField(serializers.BooleanField):
+    def to_internal_value(self, data):
+        if type(data) is not bool:
+            raise serializers.ValidationError("JSON boolean required.")
+        return data
+
+
+class ChangeStatusRequest(StrictSerializer):
+    enabled = StrictBooleanField()
+
+
+class VersionQuery(StrictSerializer):
+    offset = QueryIntegerField(min_value=0, max_value=2**31 - 1, default=0)
+    limit = QueryIntegerField(min_value=1, max_value=100, default=20)
+    status = serializers.ChoiceField(
+        choices=[value.value for value in PolicyVersionStatus], required=False
+    )
+
+    def to_internal_value(self, data):
+        if hasattr(data, "getlist") and any(len(data.getlist(key)) != 1 for key in data):
+            raise serializers.ValidationError({"non_field_errors": ["Repeated query parameter."]})
+        if hasattr(data, "dict"):
+            data = data.dict()
+        return super().to_internal_value(data)
+
+
+class VersionPageResponse(serializers.Serializer):
+    count = serializers.IntegerField()
+    offset = serializers.IntegerField()
+    limit = serializers.IntegerField()
+    results = VersionResponse(many=True)
+
+
+class PublicationResponse(serializers.Serializer):
+    replayed = serializers.BooleanField()
+    version = VersionResponse()

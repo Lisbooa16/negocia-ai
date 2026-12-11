@@ -16,3 +16,9 @@ class PolicyRelationshipError(Exception):
 
 class PolicyStateUnavailableError(Exception):
     pass
+
+
+class PolicyVersionConflictError(Exception):
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)

@@ -81,6 +81,9 @@ def record(
     target = (
         target_type
         or {
+            "policy.version.create": AuditTargetType.POLICY_VERSION,
+            "policy.version.publish": AuditTargetType.POLICY_VERSION,
+            "policy.status.change": AuditTargetType.POLICY,
             "consumer.verification.confirm": AuditTargetType.CONSUMER_VERIFICATION,
             "consumer.verification.revoke": AuditTargetType.CONSUMER_VERIFICATION,
             "consumer.grant.issue": AuditTargetType.CONSUMER_GRANT,

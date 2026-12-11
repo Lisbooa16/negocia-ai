@@ -1292,3 +1292,62 @@ a rejeição de escala é garantida nas fronteiras normais da aplicação.
 Detalhes: [ADR-016](docs/adr/ADR-016-negotiation-policy-foundation.md) e
 [relatório de entrega](docs/NEG-27-entrega.md). OpenAPI documenta os três endpoints,
 CSRF, erros, filtros e exemplos; restrição de documentação em produção preservada.
+
+
+## NEG-28 ? Versionamento e publica??o de pol?ticas
+
+Cada nova revis?o ? um snapshot completo DRAFT, com n?mero atribu?do pelo servidor.
+`latest_version` ? a ?ltima revis?o cadastrada, n?o a vers?o vigente. Uma vers?o
+s? pode transitar de DRAFT para PUBLISHED, sem editar seus termos nem o hist?rico.
+
+| M?todo | Sufixo de `/api/v1/tenants/{tenant_id}/policies/{policy_id}/` | Acesso |
+| --- | --- | --- |
+| POST | `versions/` | Manager |
+| GET | `versions/` | Manager / Operator |
+| GET | `versions/{version_id}/` | Manager / Operator |
+| POST | `versions/{version_id}/publish/` | Manager |
+| PATCH | `status/` | Manager |
+
+Cria??o exige `expected_latest_version` inteiro JSON positivo, `terms`, `criteria`
+e `priority`, com datas opcionais. O valor esperado ? conferido sob lock: duas
+opera??es com o mesmo valor produzem uma revis?o e um 409 `version_conflict`.
+Snapshot incompleto n?o herda campos da revis?o anterior. A pagina??o do hist?rico
+usa `offset=0`, `limit=20` (m?ximo 100), `status=DRAFT|PUBLISHED` opcional e
+`version DESC`; par?metros desconhecidos/repetidos s?o rejeitados.
+
+Publica??o recebe `{}` e s? aceita o ?ltimo DRAFT. In?cio nulo resolve para o
+mesmo instante UTC de `published_at`; in?cio futuro expl?cito ? preservado.
+Publica??o retroativa, fim inv?lido e in?cio igual/anterior a outra publica??o
+s?o bloqueados por 409. Replay retorna `replayed=true` e o mesmo snapshot, sem
+alterar datas ou duplicar auditoria, ap?s conferir a autoriza??o atual.
+
+Vig?ncia ? `[effective_from, effective_until)`. A publica??o posterior substitui
+a anterior a partir do in?cio; ap?s expirar, nenhuma vers?o anterior ressurge.
+Rascunhos e publica??es futuras n?o antecipam a substitui??o. N?o h? jobs nem
+cancelamento de agendamento. `PATCH status/` recebe apenas `{"enabled": false}`
+ou `true`, booleano JSON estrito. Desabilitar preserva snapshots; reativar exige
+pais ativos e n?o reinicia prazos nem publica rascunhos. No-op n?o gera muta??o.
+
+Sess?o administrativa, Membership ativa e CSRF nas escritas continuam obrigat?rios.
+Hist?rico/replay aceitam pais inativos, mas n?o tenant suspenso ou autoriza??o
+revogada. Consumidor e superuser sem Membership n?o t?m acesso. Respostas possuem
+`no-store, private` e `X-Correlation-ID`. Falhas de hidrata??o persistida retornam
+503 `policy_state_unavailable`, sem detalhes internos.
+
+Muta??es e auditoria obrigat?ria s?o at?micas. Locks seguem a ordem Tenant-first
+existente; isso serializa opera??es do mesmo tenant. Constraints e ?ndices novos
+s?o aditivos. SQL privilegiado continua fora da garantia de imutabilidade; n?o
+reverter o cat?logo de auditoria com eventos novos nem apagar hist?rico para isso.
+NEG-29/30 reutilizar?o limites; NEG-31/32 cuidar?o da sele??o e preced?ncia. Ofertas
+futuras devem referenciar a vers?o utilizada. N?o h? c?lculos financeiros aqui.
+
+Detalhes: [ADR-017](docs/adr/ADR-017-policy-versioning-and-publication.md) e
+[relat?rio de entrega](docs/NEG-28-entrega.md).
+
+
+As leituras administrativas de vers?es (listagem, detalhe e resolu??o temporal)
+ret?m os locks Tenant-first at? concluir valida??o e sele??o. Isso evita combinar
+um root antigo com uma publica??o ou altera??o de enabled concorrente sob
+READ COMMITTED. Essas leituras tamb?m serializam opera??es do mesmo tenant;
+a valida??o de integridade permanece ativa. SQL privilegiado fora desse protocolo
+n?o recebe essa garantia. Ver o acompanhamento P2 no ADR-017.
