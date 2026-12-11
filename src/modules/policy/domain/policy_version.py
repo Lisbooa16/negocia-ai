@@ -61,6 +61,7 @@ class NegotiationPolicyVersion:
             self.published_at is None
             or self.effective_from is None
             or self.published_at < self.created_at
+            or self.effective_from < self.published_at
         ):
             raise InvalidPolicyError("Invalid publication timestamps")
 

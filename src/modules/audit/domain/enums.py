@@ -16,6 +16,9 @@ class AuditActorKind(StrEnum):
 
 
 class AuditAction(StrEnum):
+    POLICY_VERSION_CREATE = "policy.version.create"
+    POLICY_VERSION_PUBLISH = "policy.version.publish"
+    POLICY_STATUS_CHANGE = "policy.status.change"
     POLICY_CREATE = "policy.create"
     CONSUMER_ACCESS_REQUEST = "consumer.access.request"
     CONSUMER_VERIFICATION_CONFIRM = "consumer.verification.confirm"
@@ -70,6 +73,7 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    POLICY_VERSION = "POLICY_VERSION"
     POLICY = "POLICY"
     CONSUMER_VERIFICATION = "CONSUMER_VERIFICATION"
     CONSUMER_GRANT = "CONSUMER_GRANT"

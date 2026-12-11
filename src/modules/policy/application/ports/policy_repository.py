@@ -1,7 +1,14 @@
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from modules.policy.application.version_commands import (
+    CreateVersionCommand,
+    PublicationResult,
+    VersionFilters,
+    VersionPage,
+)
 from modules.policy.domain.exceptions import InvalidPolicyError
 from modules.policy.domain.policy import NegotiationPolicy
 from modules.policy.domain.policy_version import NegotiationPolicyVersion, PolicyAggregate
@@ -48,3 +55,47 @@ class PolicyRepository(Protocol):
         offset: int,
         limit: int,
     ) -> PolicyPage: ...
+
+    def create_version(
+        self,
+        context: TenantContext,
+        policy_id: UUID,
+        command: CreateVersionCommand,
+    ) -> NegotiationPolicyVersion: ...
+
+    def publish_version(
+        self,
+        context: TenantContext,
+        policy_id: UUID,
+        version_id: UUID,
+    ) -> PublicationResult: ...
+
+    def change_status(
+        self,
+        context: TenantContext,
+        policy_id: UUID,
+        enabled: bool,
+    ) -> PolicyAggregate: ...
+
+    def list_versions(
+        self,
+        context: TenantContext,
+        policy_id: UUID,
+        filters: VersionFilters,
+        offset: int,
+        limit: int,
+    ) -> VersionPage: ...
+
+    def get_version(
+        self,
+        context: TenantContext,
+        policy_id: UUID,
+        version_id: UUID,
+    ) -> NegotiationPolicyVersion: ...
+
+    def get_effective_version(
+        self,
+        context: TenantContext,
+        policy_id: UUID,
+        as_of: datetime,
+    ) -> NegotiationPolicyVersion | None: ...

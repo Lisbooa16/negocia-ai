@@ -10,17 +10,36 @@ from rest_framework.views import APIView
 from modules.identity.infrastructure.security.authorized_operation import authorized_operation
 from modules.identity.interfaces.api.serializers import BUSINESS_ERROR_RESPONSES, CSRF_HEADER
 from modules.policy.application.ports.policy_repository import PolicyFilters
+from modules.policy.application.use_cases.change_policy_status import ChangePolicyStatus
 from modules.policy.application.use_cases.create_policy import CreatePolicy
+from modules.policy.application.use_cases.create_policy_version import CreatePolicyVersion
 from modules.policy.application.use_cases.get_policy import GetPolicy
+from modules.policy.application.use_cases.get_policy_version import GetPolicyVersion
 from modules.policy.application.use_cases.list_policies import ListPolicies
+from modules.policy.application.use_cases.list_policy_versions import ListPolicyVersions
+from modules.policy.application.use_cases.publish_policy_version import PublishPolicyVersion
+from modules.policy.application.version_commands import CreateVersionCommand, VersionFilters
 from modules.policy.domain.exceptions import PolicyNotFoundError
 from modules.policy.domain.policy_terms import PolicyTerms
+from modules.policy.domain.policy_version import PolicyVersionStatus
 from modules.policy.domain.selection_criteria import SelectionCriteria
 from modules.policy.infrastructure.repositories.django_policy_repository import (
     DjangoPolicyRepository,
 )
 
-from .serializers import CreatePolicyRequest, PolicyPageResponse, PolicyQuery, PolicyResponse
+from .serializers import (
+    ChangeStatusRequest,
+    CreatePolicyRequest,
+    CreateVersionRequest,
+    PolicyPageResponse,
+    PolicyQuery,
+    PolicyResponse,
+    PublicationResponse,
+    PublishVersionRequest,
+    VersionPageResponse,
+    VersionQuery,
+    VersionResponse,
+)
 
 CORRELATION = OpenApiParameter(
     "X-Correlation-ID",
@@ -129,3 +148,131 @@ class PolicyDetailView(PolicyAPIView):
                 raise PolicyNotFoundError("Policy not found") from None
             result = GetPolicy(DjangoPolicyRepository()).execute(context, selected)
             return Response(PolicyResponse(result).data)
+
+
+class VersionListView(PolicyAPIView):
+    @extend_schema(
+        operation_id="policy_versions_list",
+        parameters=[VersionQuery, CORRELATION],
+        responses={200: VersionPageResponse, **BUSINESS_ERROR_RESPONSES},
+        description="Manager/Operator session and active Membership. SQL pagination by version DESC; offset >=0, limit 20 (max 100). Optional DRAFT/PUBLISHED status. Unknown/repeated parameters rejected. Disabled policies/inactive parents allowed. No consumer or superuser bypass.",
+    )
+    def get(self, request, tenant_id, policy_id):
+        with authorized_operation(
+            request.user.pk, tenant_id, "policy:version:read", write=False
+        ) as context:
+            request.authorized_tenant_context = context
+            query = VersionQuery(data=request.query_params)
+            query.is_valid(raise_exception=True)
+            data = query.validated_data
+            filters = VersionFilters(
+                PolicyVersionStatus(data["status"]) if "status" in data else None
+            )
+            page = ListPolicyVersions(DjangoPolicyRepository()).execute(
+                context,
+                selected_uuid(policy_id),
+                filters,
+                data["offset"],
+                data["limit"],
+            )
+            return Response(VersionPageResponse(page).data)
+
+    @extend_schema(
+        operation_id="policy_versions_create",
+        request=CreateVersionRequest,
+        parameters=[CSRF_HEADER, CORRELATION],
+        responses={201: VersionResponse, **BUSINESS_ERROR_RESPONSES},
+        description="Manager session, CSRF and active tenant/parents required. Creates complete immutable DRAFT snapshot; no inherited terms. Strict expected_latest_version checked under lock: 409 version_conflict or version_limit_reached. Disabled policy allowed. Publication is explicit. Decimal strings and timezone-aware dates required.",
+    )
+    def post(self, request, tenant_id, policy_id):
+        request.audit_action = "policy.version.create"
+        with authorized_operation(
+            request.user.pk, tenant_id, "policy:version:create", write=True
+        ) as context:
+            request.authorized_tenant_context = context
+            serializer = CreateVersionRequest(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            data = dict(serializer.validated_data)
+            data["terms"] = PolicyTerms(**data["terms"])
+            data["criteria"] = SelectionCriteria(**data["criteria"])
+            version = CreatePolicyVersion(DjangoPolicyRepository()).execute(
+                context,
+                selected_uuid(policy_id),
+                CreateVersionCommand(**data),
+            )
+            return Response(VersionResponse(version).data, status=201)
+
+
+class VersionDetailView(PolicyAPIView):
+    @extend_schema(
+        operation_id="policy_versions_retrieve",
+        parameters=[CORRELATION],
+        responses={200: VersionResponse, **BUSINESS_ERROR_RESPONSES},
+        description="Manager/Operator session. Scoped simultaneously to tenant, policy and version; missing/foreign IDs yield equivalent 404. Historical disabled policies and inactive parents allowed. Snapshot omits creator identity. No PATCH/DELETE.",
+    )
+    def get(self, request, tenant_id, policy_id, version_id):
+        with authorized_operation(
+            request.user.pk, tenant_id, "policy:version:read", write=False
+        ) as context:
+            request.authorized_tenant_context = context
+            version = GetPolicyVersion(DjangoPolicyRepository()).execute(
+                context,
+                selected_uuid(policy_id),
+                selected_uuid(version_id),
+            )
+            return Response(VersionResponse(version).data)
+
+
+class VersionPublishView(PolicyAPIView):
+    @extend_schema(
+        operation_id="policy_versions_publish",
+        request=PublishVersionRequest,
+        parameters=[CSRF_HEADER, CORRELATION],
+        responses={200: PublicationResponse, **BUSINESS_ERROR_RESPONSES},
+        description="Manager session and CSRF. Empty JSON object only. Publishes latest DRAFT with mandatory atomic audit. Null effective_from resolves to publication time; explicit future start preserved. Half-open validity, no retroactivity or revival of superseded versions. 409 draft_superseded, publication_retroactive, invalid_effective_interval, publication_order_conflict, policy_disabled. Replay by version ID checks current authorization but allows disabled policy/inactive parents; timestamps/audit unchanged. 503 policy_state_unavailable for corrupt history.",
+    )
+    def post(self, request, tenant_id, policy_id, version_id):
+        request.audit_action = "policy.version.publish"
+        with authorized_operation(
+            request.user.pk, tenant_id, "policy:version:publish", write=True
+        ) as context:
+            request.authorized_tenant_context = context
+            serializer = PublishVersionRequest(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            result = PublishPolicyVersion(DjangoPolicyRepository()).execute(
+                context,
+                selected_uuid(policy_id),
+                selected_uuid(version_id),
+            )
+            return Response(PublicationResponse(result).data)
+
+
+class PolicyStatusView(PolicyAPIView):
+    @extend_schema(
+        operation_id="policies_change_status",
+        request=ChangeStatusRequest,
+        parameters=[CSRF_HEADER, CORRELATION],
+        responses={200: PolicyResponse, **BUSINESS_ERROR_RESPONSES},
+        description="Manager session and CSRF. Strict JSON enabled boolean only. Disabling preserves snapshots and publication history; allowed with inactive parents. Enabling requires active parents; does not publish or restart validity. Same value returns 200 without mutation/audit. latest_version remains latest registered revision.",
+    )
+    def patch(self, request, tenant_id, policy_id):
+        request.audit_action = "policy.status.change"
+        with authorized_operation(
+            request.user.pk, tenant_id, "policy:manage", write=True
+        ) as context:
+            request.authorized_tenant_context = context
+            serializer = ChangeStatusRequest(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            result = ChangePolicyStatus(DjangoPolicyRepository()).execute(
+                context,
+                selected_uuid(policy_id),
+                serializer.validated_data["enabled"],
+            )
+            return Response(PolicyResponse(result).data)
+
+
+def selected_uuid(value):
+    try:
+        return UUID(value)
+    except (ValueError, TypeError, AttributeError):
+        raise PolicyNotFoundError("Policy version not found") from None

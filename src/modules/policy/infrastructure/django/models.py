@@ -77,7 +77,19 @@ class NegotiationPolicyVersion(models.Model):
     published_at = models.DateTimeField(null=True)
 
     class Meta:
+        indexes: ClassVar = [
+            models.Index(
+                fields=["tenant", "policy", "-effective_from"],
+                condition=Q(status="PUBLISHED"),
+                name="pv_published_start_idx",
+            ),
+        ]
         constraints: ClassVar = [
+            models.UniqueConstraint(
+                fields=["policy", "effective_from"],
+                condition=Q(status="PUBLISHED"),
+                name="pv_published_start_unique",
+            ),
             models.UniqueConstraint(fields=["policy", "version"], name="policy_version_unique"),
             models.CheckConstraint(
                 condition=bounded("version", 1, 2**31 - 1), name="pv_version_range"
@@ -163,6 +175,7 @@ class NegotiationPolicyVersion(models.Model):
                     published_at__isnull=False,
                     effective_from__isnull=False,
                     published_at__gte=F("created_at"),
+                    effective_from__gte=F("published_at"),
                 ),
                 name="pv_publication_state",
             ),
