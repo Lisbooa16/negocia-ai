@@ -77,13 +77,6 @@ class NegotiationPolicyVersion(models.Model):
     published_at = models.DateTimeField(null=True)
 
     class Meta:
-        indexes: ClassVar = [
-            models.Index(
-                fields=["tenant", "policy", "-effective_from"],
-                condition=Q(status="PUBLISHED"),
-                name="pv_published_start_idx",
-            ),
-        ]
         constraints: ClassVar = [
             models.UniqueConstraint(
                 fields=["policy", "effective_from"],

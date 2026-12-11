@@ -17,14 +17,6 @@ class Migration(migrations.Migration):
             model_name="negotiationpolicyversion",
             name="pv_publication_state",
         ),
-        migrations.AddIndex(
-            model_name="negotiationpolicyversion",
-            index=models.Index(
-                condition=models.Q(("status", "PUBLISHED")),
-                fields=["tenant", "policy", "-effective_from"],
-                name="pv_published_start_idx",
-            ),
-        ),
         migrations.AddConstraint(
             model_name="negotiationpolicyversion",
             constraint=models.UniqueConstraint(

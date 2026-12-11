@@ -85,8 +85,9 @@ policy_state_unavailable, including NEG-27 root/detail/list reads (P3).
 
 Additive policy 0003 strengthens pv_publication_state with nonretroactivity,
 keeps pv_effective_order and every previous financial/identity/composite FK
-constraint, adds conditional pv_published_start_unique, and a partial
-(tenant, policy, effective_from DESC) published lookup index. Existing
+constraint, adds conditional pv_published_start_unique. Its partial unique index on
+(policy, effective_from) also serves the tenant-scoped temporal lookup through
+a backward scan; no redundant publication index is added. Existing
 UNIQUE(policy,version) serves revision reads. Audit 0013 expands action/target/
 result catalogs; policy 0003 depends on it. No historical migration is edited,
 no incompatible data is silently rewritten.

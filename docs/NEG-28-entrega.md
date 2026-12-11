@@ -49,8 +49,9 @@ Prefixo `/api/v1/tenants/{tenant_id}/policies/{policy_id}/`:
 ## Persist?ncia e migrations
 
 Policy 0003 refor?a pv_publication_state com effective_from >= published_at,
-preserva CHECKs e FKs compostas, adiciona pv_published_start_unique condicional e
-pv_published_start_idx parcial (tenant, policy, effective_from DESC). Audit 0013
+preserva CHECKs e FKs compostas, adiciona pv_published_start_unique condicional. O pr?prio ?ndice ?nico parcial
+(policy, effective_from) atende a consulta temporal descendente por varredura
+reversa; n?o foi adicionado outro ?ndice redundante. Audit 0013
 amplia cat?logos de a??es, alvos e resultados, com depend?ncia expl?cita.
 Nenhuma migration hist?rica foi alterada e nenhum dado incompat?vel ? reparado.
 Upgrade populado NEG-27 e reverse/reapply usam bancos descart?veis; a su?te
