@@ -1420,3 +1420,35 @@ PaymentScheduler.generate(plan, first_payment_date) retorna calendário mensal c
 PricingValidator.validate(resolution, discount, plan, schedule) recalcula o fluxo
 completo. FinancialAcceptance representa somente aceitação financeira, sem oferta
 ou elegibilidade definitiva. Ver [ADR-024](docs/adr/ADR-024-pricing-composition.md).
+
+Exemplo completo, sintético e executável, sem serviços:
+
+```sh
+uv run python docs/examples/pricing_engine.py
+```
+
+O exemplo constrói os contratos públicos de policy, resolve uma única versão,
+calcula desconto/parcelamento/calendário e valida o resultado. Não cria oferta.
+A construção manual de resolução não estabelece autorização ou atualidade.
+
+O domínio `modules.negotiation.domain` depende apenas dos contratos puros de
+`modules.policy.domain` e `modules.shared.domain`. A cadeia interna é
+`PolicyResolution → DiscountCalculator → PaymentCalculator → PaymentScheduler → PricingValidator`.
+Persistência e endpoints permanecem fora do Pricing Engine.
+
+Exemplo Money: cole em `uv run python`, executado na raiz do repositório:
+
+```python
+import sys
+from decimal import Decimal
+
+sys.path.insert(0, "src")
+from modules.shared.domain.currency import Currency
+from modules.shared.domain.money import Money
+
+assert Money(Decimal("1.20"), Currency.BRL).cents == 120
+assert Money.from_calculated(Decimal("1.005"), Currency.BRL).amount == Decimal("1.01")
+```
+
+Os resultados de validação, decisões e limites estão no
+[relatório da Sprint 5](docs/SPRINT-05-entrega.md).
