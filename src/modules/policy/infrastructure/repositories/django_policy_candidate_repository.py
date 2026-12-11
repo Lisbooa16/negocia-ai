@@ -18,6 +18,8 @@ from modules.policy.domain.policy_candidate import (
 from modules.policy.domain.selection_context import PolicySelectionContext
 from modules.policy.domain.validation import identity, utc
 from modules.policy.infrastructure.repositories.candidate_selection import select_policy_candidates
+from modules.policy.infrastructure.repositories.django_policy_repository import scope
+from modules.policy.infrastructure.repositories.policy_history import validate_histories
 from modules.shared.domain.currency import Currency
 from modules.tenancy.application.tenant_context import TenantContext, require_context
 
@@ -112,4 +114,10 @@ class DjangoPolicyCandidateRepository:
 
     @staticmethod
     def _select(context, selection):
-        return select_policy_candidates(context.tenant_id, selection)
+        return select_policy_candidates(
+            context.tenant_id,
+            selection,
+            roots_query=scope(context),
+            history_validator=lambda policies: validate_histories(context, policies),
+            limit=MAX_POLICIES_PER_EVALUATION,
+        )

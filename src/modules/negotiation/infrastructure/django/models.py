@@ -21,6 +21,7 @@ class NegotiationSession(models.Model):
     channel = models.CharField(max_length=12, default="PORTAL")
     actor_verification_id = models.UUIDField()
     event_seq = models.PositiveIntegerField(default=0)
+    current_revision_id = models.UUIDField(null=True)
 
     class Meta:
         constraints: ClassVar = [
@@ -86,6 +87,7 @@ class NegotiationCommand(models.Model):
     key = models.UUIDField()
     intent = models.CharField(max_length=64)
     created_at = models.DateTimeField()
+    revision_id = models.UUIDField(null=True)
 
     class Meta:
         constraints: ClassVar = [
@@ -94,7 +96,8 @@ class NegotiationCommand(models.Model):
                 name="neg_command_key_unique",
             ),
             models.CheckConstraint(
-                condition=Q(operation__in=["START", "CLOSE"]), name="neg_command_operation"
+                condition=Q(operation__in=["START", "CLOSE", "INITIAL"]),
+                name="neg_command_operation",
             ),
         ]
 
@@ -138,5 +141,72 @@ class EligibilityDecision(models.Model):
             models.CheckConstraint(
                 condition=~Q(reason="ELIGIBLE") | Q(policy_version_id__isnull=False),
                 name="neg_decision_selected",
+            ),
+        ]
+
+
+class OfferRevision(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4)
+    tenant_id = models.UUIDField()
+    customer_id = models.UUIDField()
+    debt_id = models.UUIDField()
+    session_id = models.UUIDField()
+    version = models.PositiveIntegerField()
+    source = models.CharField(max_length=8)
+    as_of = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    business_date = models.DateField()
+    policy_id = models.UUIDField()
+    policy_version_id = models.UUIDField()
+    balance_version = models.PositiveBigIntegerField()
+    previous_revision_id = models.UUIDField(null=True)
+
+    class Meta:
+        constraints: ClassVar = [
+            models.UniqueConstraint(
+                fields=["session_id", "version"], name="neg_revision_number_unique"
+            ),
+            models.UniqueConstraint(
+                fields=["tenant_id", "customer_id", "debt_id", "session_id", "id"],
+                name="neg_revision_scope_unique",
+            ),
+            models.UniqueConstraint(
+                fields=["session_id", "id"], name="neg_revision_session_unique"
+            ),
+            models.CheckConstraint(
+                condition=Q(source__in=["INITIAL", "COUNTER"]), name="neg_revision_source"
+            ),
+            models.CheckConstraint(
+                condition=Q(version__gte=1, balance_version__gte=1), name="neg_revision_versions"
+            ),
+            models.CheckConstraint(
+                condition=Q(expires_at__gt=F("as_of")), name="neg_revision_dates"
+            ),
+        ]
+
+
+class OfferOption(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4)
+    session_id = models.UUIDField()
+    revision_id = models.UUIDField()
+    mode = models.CharField(max_length=12)
+    exact_total = models.DecimalField(max_digits=22, decimal_places=6)
+    payable_total = models.DecimalField(max_digits=18, decimal_places=2)
+    adjustment = models.DecimalField(max_digits=22, decimal_places=6)
+    snapshot = models.JSONField()
+
+    class Meta:
+        constraints: ClassVar = [
+            models.UniqueConstraint(fields=["revision_id", "mode"], name="neg_option_mode_unique"),
+            models.UniqueConstraint(
+                fields=["session_id", "revision_id", "id"], name="neg_option_scope_unique"
+            ),
+            models.CheckConstraint(
+                condition=Q(mode__in=["CASH", "INSTALLMENTS"]), name="neg_option_mode"
+            ),
+            models.CheckConstraint(
+                condition=Q(exact_total__gt=0, payable_total__gt=0)
+                & Q(payable_total=F("exact_total") + F("adjustment")),
+                name="neg_option_amounts",
             ),
         ]

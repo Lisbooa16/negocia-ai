@@ -23,3 +23,43 @@ class EligibilityResponse(serializers.Serializer):
     reason = serializers.CharField()
     as_of = serializers.DateTimeField()
     business_date = serializers.DateField()
+
+
+class InitialRequest(CloseRequest):
+    first_payment_date = serializers.DateField(required=False)
+
+
+class PaymentResponse(serializers.Serializer):
+    kind = serializers.CharField()
+    index = serializers.IntegerField(allow_null=True)
+    amount = serializers.CharField()
+    due_date = serializers.DateField()
+
+
+class OptionResponse(serializers.Serializer):
+    id = serializers.UUIDField()
+    mode = serializers.CharField()
+    discount_pct = serializers.CharField()
+    exact_total = serializers.CharField()
+    payable_total = serializers.CharField()
+    rounding_adjustment = serializers.CharField()
+    down_payment = serializers.CharField()
+    payments = PaymentResponse(many=True)
+
+
+class OfferResponse(serializers.Serializer):
+    id = serializers.UUIDField(required=False)
+    version = serializers.IntegerField(required=False)
+    session_version = serializers.IntegerField(required=False)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields["source"] = serializers.CharField(required=False)
+        return fields
+
+    as_of = serializers.DateTimeField(required=False)
+    expires_at = serializers.DateTimeField(required=False)
+    status = serializers.CharField(required=False)
+    replayed = serializers.BooleanField()
+    options = OptionResponse(many=True, required=False)
+    reason = serializers.CharField(required=False)

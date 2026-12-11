@@ -18,7 +18,13 @@ from modules.negotiation.application.sessions import (
 from modules.negotiation.domain.session import NegotiationError
 from modules.negotiation.infrastructure.sessions import DjangoSessionRepository
 
-from .serializers import CloseRequest, EligibilityResponse, SessionResponse
+from .serializers import (
+    CloseRequest,
+    EligibilityResponse,
+    InitialRequest,
+    OfferResponse,
+    SessionResponse,
+)
 
 KEY_HEADER = OpenApiParameter("Idempotency-Key", UUID, OpenApiParameter.HEADER, required=True)
 
@@ -139,3 +145,57 @@ class EligibilityView(NegotiationView):
         if result.reason is EligibilityReason.AGREEMENT_CHECK_UNAVAILABLE:
             raise NegotiationError("agreement_check_unavailable", 503)
         return Response(EligibilityResponse(result).data)
+
+
+class InitialOfferView(NegotiationView):
+    audit_action = "negotiation.offer.generate"
+
+    @extend_schema(
+        request=InitialRequest,
+        responses={200: OfferResponse, **ERRORS, 409: ERRORS[400]},
+        parameters=[KEY_HEADER, *HEADERS],
+    )
+    def post(self, request, session_id):
+        from modules.negotiation.application.offers import (
+            GenerateInitialCommand,
+            GenerateInitialOffer,
+        )
+        from modules.negotiation.infrastructure.offers import DjangoOfferRepository
+
+        context = self.context(request)
+        self.empty_query(request)
+        if (
+            set(request.data) - {"expected_session_version", "first_payment_date"}
+            or type(request.data.get("expected_session_version")) is not int
+        ):
+            raise NegotiationError("invalid_request", 400)
+        serializer = InitialRequest(data=request.data)
+        if not serializer.is_valid():
+            raise NegotiationError("invalid_request", 400)
+        result = GenerateInitialOffer(DjangoOfferRepository()).execute(
+            context,
+            GenerateInitialCommand(
+                session_id,
+                serializer.validated_data["expected_session_version"],
+                self.key(request),
+                serializer.validated_data.get("first_payment_date"),
+            ),
+        )
+        return Response(OfferResponse(result).data)
+
+
+class CurrentOfferView(NegotiationView):
+    audit_action = "negotiation.offer.read"
+
+    @extend_schema(responses={200: OfferResponse, **ERRORS}, parameters=HEADERS[1:])
+    def get(self, request, session_id):
+        from modules.negotiation.application.offers import GetCurrentOffer
+        from modules.negotiation.infrastructure.offers import DjangoOfferRepository
+
+        context = self.context(request)
+        self.empty_query(request)
+        return Response(
+            OfferResponse(
+                GetCurrentOffer(DjangoOfferRepository()).execute(context, session_id)
+            ).data
+        )

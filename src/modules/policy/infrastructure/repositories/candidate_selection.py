@@ -19,26 +19,36 @@ from modules.policy.infrastructure.repositories.policy_history import validate_t
 MAX_POLICIES_PER_EVALUATION = 1000
 
 
-def select_policy_candidates(tenant_id, selection):
+def select_policy_candidates(
+    tenant_id,
+    selection,
+    *,
+    roots_query=None,
+    history_validator=None,
+    limit=MAX_POLICIES_PER_EVALUATION,
+):
     publication = NegotiationPolicyVersion.objects.filter(
         tenant_id=tenant_id,
         policy_id=OuterRef("pk"),
         status="PUBLISHED",
         effective_from__lte=selection.as_of,
     ).order_by("-effective_from")
+    roots_query = tenant_policy_scope(tenant_id) if roots_query is None else roots_query
     roots = list(
-        tenant_policy_scope(tenant_id)
-        .filter(creditor_id=selection.creditor_id, enabled=True)
+        roots_query.filter(creditor_id=selection.creditor_id, enabled=True)
         .filter(Q(portfolio_id=selection.portfolio_id) | Q(portfolio_id__isnull=True))
         .annotate(publication_id=Subquery(publication.values("id")[:1]))
-        .order_by("id")[: MAX_POLICIES_PER_EVALUATION + 1]
+        .order_by("id")[: limit + 1]
     )
-    if len(roots) > MAX_POLICIES_PER_EVALUATION:
+    if len(roots) > limit:
         raise PolicyStateUnavailableError("Policy evaluation limit exceeded")
     candidates = []
     if roots:
         policies = [policy_entity(row) for row in roots]
-        validate_tenant_histories(tenant_id, policies)
+        if history_validator is None:
+            validate_tenant_histories(tenant_id, policies)
+        else:
+            history_validator(policies)
         # Validate latest independently of the selected publication, including
         # policies with only drafts, futures, or an expired publication.
         ids = {row.latest_version_id for row in roots} | {row.publication_id for row in roots}
