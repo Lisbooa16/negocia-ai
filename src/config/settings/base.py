@@ -11,6 +11,7 @@ env = environ.Env()
 
 DEBUG = False
 INSTALLED_APPS = [
+    "modules.negotiation.infrastructure.django.apps.NegotiationConfig",
     "modules.policy.infrastructure.django.apps.PolicyConfig",
     "modules.consumer_access.infrastructure.django.apps.ConsumerAccessConfig",
     "modules.audit.infrastructure.django.apps.AuditConfig",
@@ -150,3 +151,7 @@ CONSUMER_COOKIE_SECURE = True
 CONSUMER_GRANT_TTL_SECONDS = 600
 CONSUMER_SESSION_TTL_SECONDS = 1800
 CONSUMER_RATE_HMAC_KEY = env("CONSUMER_RATE_HMAC_KEY", default="")
+
+NEGOTIATION_TTL_SECONDS = env.int("NEGOTIATION_TTL_SECONDS", default=604800)
+
+NEGOTIATION_IDEMPOTENCY_HMAC_KEY = env("NEGOTIATION_IDEMPOTENCY_HMAC_KEY", default="")
