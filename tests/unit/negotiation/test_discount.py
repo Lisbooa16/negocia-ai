@@ -118,3 +118,20 @@ def test_adverse_decimal():
         before = ctx.flags.copy()
         assert DiscountCalculator().initial(source) == expected
         assert ctx.flags == before
+
+
+@pytest.mark.parametrize("status", ["POLICY_CONFLICT", "DEBT_NOT_ELIGIBLE"])
+def test_other_negative_resolutions(status):
+    from modules.policy.domain.policy_candidate import DebtIneligibilityReason
+
+    source = resolution()
+    negative = PolicyResolution(
+        PolicyResolutionStatus(status),
+        None if status == "DEBT_NOT_ELIGIBLE" else source.context,
+        reason=DebtIneligibilityReason.CLOSED_DEBT
+        if status == "DEBT_NOT_ELIGIBLE"
+        else PolicyResolutionReason.POLICY_CONFLICT,
+    )
+    result = DiscountCalculator().initial(negative)
+    assert isinstance(result, PricingRejection)
+    assert not hasattr(result, "net")

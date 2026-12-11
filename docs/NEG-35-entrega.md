@@ -16,3 +16,6 @@ mínima 10% → 10,01; R$5.000 com 52% → 12 parcelas de R$200 sem entrada.
 
 Validação real: 1280 testes unitários (37 novos); Ruff check/format, Mypy
 (347 arquivos) e git diff --check aprovados. Sem migrations ou endpoints.
+
+Revisão P2: coleção limitada antes de inspecionar pagamentos; checked_plan
+revalida estrutura antes de calcular. Nenhum DTO construído é autoridade.

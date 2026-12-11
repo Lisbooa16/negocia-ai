@@ -106,3 +106,11 @@ def test_adverse_context_and_default_context():
             setattr(DefaultContext, name, getattr(original, name))
         DefaultContext.traps = original.traps.copy()
         DefaultContext.flags = original.flags.copy()
+
+
+def test_factory_boundaries():
+    assert Money.from_calculated(Decimal("9999999999999999.989"), Currency.BRL).amount == MAX_AMOUNT
+    assert Money.from_calculated(Decimal("-0.000"), Currency.BRL).amount.as_tuple().sign == 0
+    for value in [True, None, Decimal("sNaN"), Decimal("Infinity")]:
+        with pytest.raises(ValueError):
+            Money.from_calculated(value, Currency.BRL)

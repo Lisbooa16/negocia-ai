@@ -16,3 +16,7 @@ Validação real: 1334 testes unitários aprovados (30 novos); Mypy (349 arquivo
 Ruff check/format e git diff --check aprovados. Integração integral em execução;
 seus resultados finais serão registrados em SPRINT-05-entrega.md.
 Sem migrations, endpoints, persistência, ofertas ou expiração.
+
+Revisão final adicionou matriz de contratos/adulterações: 1368 unitários aprovados;
+175 testes focados e 100% de linhas/branches no Money e domínio negotiation.
+Nenhum P0/P1 encontrado; P2 de validação antecipada corrigidos em commit adicional.

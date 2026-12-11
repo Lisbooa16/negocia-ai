@@ -20,7 +20,11 @@ class PaymentPlan:
     def __post_init__(self) -> None:
         if type(self.discount) is not DiscountCalculation:
             raise InvalidPricingError("Accepted discount required")
-        if type(self.down_payment) is not Money or type(self.installments) is not tuple:
+        if (
+            type(self.down_payment) is not Money
+            or type(self.installments) is not tuple
+            or not 1 <= len(self.installments) <= 24
+        ):
             raise InvalidPricingError("Typed immutable payments required")
         for payment in (self.down_payment, *self.installments):
             if type(payment) is not Money:
@@ -109,6 +113,7 @@ class PaymentCalculator:
 def checked_plan(plan: PaymentPlan) -> PaymentPlan:
     if type(plan) is not PaymentPlan:
         raise InvalidPricingError("Accepted payment plan required")
+    plan.__post_init__()
     expected = PaymentCalculator().calculate(
         plan.discount, plan.mode, len(plan.installments), plan.down_payment
     )

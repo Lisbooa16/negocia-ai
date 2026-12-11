@@ -78,6 +78,7 @@ class DiscountCalculator:
 def checked_discount(result: DiscountCalculation) -> DiscountCalculation:
     if type(result) is not DiscountCalculation:
         raise InvalidPricingError("Accepted discount required")
+    result.__post_init__()
     snapshot = checked_resolution(result.provenance.resolution)
     expected = DiscountCalculator().requested(snapshot, result.nominal_pct)
     if not isinstance(expected, DiscountCalculation) or expected != result:

@@ -22,6 +22,8 @@ class Money:
     def from_calculated(
         cls, amount: Decimal, currency: Currency, *, rounding: str = ROUND_HALF_UP
     ) -> "Money":
+        if not isinstance(currency, Currency) or currency is not Currency.BRL:
+            raise ValueError("BRL currency required")
         if rounding not in (ROUND_HALF_UP, ROUND_CEILING):
             raise ValueError("Unsupported monetary rounding")
         if not isinstance(amount, Decimal) or not amount.is_finite():

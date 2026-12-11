@@ -16,3 +16,6 @@ data comercial é conferida em America/Sao_Paulo, sem relógio ou I/O.
 Validação: 1243 testes unitários aprovados (25 novos nesta etapa); Mypy sem erros
 em 346 arquivos; Ruff check/format e git diff --check aprovados.
 Sem endpoints, migrations, persistência ou nova autorização.
+
+Revisão P2: consumidor revalida estrutura de DiscountCalculation antes de acessar
+proveniência. Adulteração de líquido/abatimento com soma preservada é rejeitada.
