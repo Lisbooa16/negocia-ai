@@ -1,14 +1,16 @@
 ﻿# NEG-33 — Money Value Object
 
-Baseline develop: 7b4cd399fc5ed891f4005ccc9b413163a4979cab, sem commits posteriores.
-Implementados Money estrito, factory explícita, conversão exata de centavos e
-isolamento completo do contexto de exact_amount. Ver ADR-022.
-Testes cobrem tipos, escala, limites, rounding, imutabilidade e contextos adversos.
-Sem migrations, endpoints, persistência ou alteração de contratos debts/policy.
+Money preserva Decimal e escala integral: 1.25998, 1.000 e 0.000001 são válidos.
+BRL, tipo Decimal finito, faixa não negativa até MAX_AMOUNT e imutabilidade são
+mantidos. cents converte exatamente conforme o expoente e rejeita frações de centavo.
 
-Validação real: uv sync --locked aprovado; baseline unitário 1193; após mudança
-1218 testes aprovados em 7,59 s; Ruff check/format, Mypy (342 arquivos) e
-git diff --check aprovados. Regressões debts/policy incluídas na suíte unitária.
+A conversão explícita to_payable retorna MonetaryConversion com original exato,
+valor pagável, ajuste assinado e modo. HALF_UP para contrato, CEILING para mínimos.
+Erro e repr não contêm valores. exact_amount conserva integralmente os contratos
+estritos de debts/policy. Ver ADR-022.
 
-Revisão P2: factory valida moeda antes da quantização. Regressões adicionais
-para máximo, zero negativo e tipos inválidos. Cobertura final do Money: 100%.
+A revisão P1 do PR #24 substituiu a convenção inicial de Money em centavos.
+Testes novos conferem escala preservada, cents com expoentes distintos, ajuste
+positivo/negativo, bordas HALF_UP, imutabilidade e contexto Decimal/DefaultContext adverso.
+Validação final e métricas reais: SPRINT-05-entrega.md.
+Sem migrations, endpoints, operadores genéricos ou conversão de moeda.

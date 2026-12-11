@@ -1,21 +1,27 @@
-﻿# NEG-35 — Entrada e parcelamento
+﻿# NEG-35 — Entrada, conversão contratual e parcelamento
 
-PaymentCalculator.calculate(discount, mode, installment_count, down_payment=None)
-recalcula o desconto antes de usar os limites da mesma resolução. Entrada explícita
-é Money; None distingue omissão de zero. PaymentPlan é frozen/slotted, contém o
-desconto original revalidado, modalidade, entrada e tuple de parcelas Money.
+PaymentCalculator revalida o desconto e deriva os limites da mesma versão.
+Converte o líquido exato UMA VEZ a total pagável com HALF_UP e preserva no plano:
 
-CASH: uma parcela integral sem mínimos comerciais de entrada/parcela.
-INSTALLMENTS: 2..24, respeitando máximo da política. Entrada mínima em centavos:
-(total * pontos_base + 9999) // 10000. Residual dividido com divmod; primeiras
-parcelas recebem os centavos restantes. PaymentLimits.evaluate(PaymentTerms)
-valida o resultado final. Nenhum ajuste automático ou plano parcial.
+- exact_total / conversion.exact;
+- total / conversion.payable;
+- conversion_adjustment / conversion.adjustment (Decimal assinado);
+- payable_discount = saldo - pagável;
+- minimum_down_payment_exact, minimum_down_payment_payable e conversão do mínimo.
 
-Exemplos validados: R$100 em 3 → 33,34 / 33,33 / 33,33; R$100,01 com entrada
-mínima 10% → 10,01; R$5.000 com 52% → 12 parcelas de R$200 sem entrada.
+Exemplo integrado: saldo 14.60 e desconto 91.37% → exato 1.25998 → pagável 1.26,
+ajuste +0.00002. Com 91.41% → exato 1.25414 → pagável 1.25, ajuste -0.00414.
+As duas identidades financeiras são preservadas. Pagável zero é rejeitado nesta etapa.
 
-Validação real: 1280 testes unitários (37 novos); Ruff check/format, Mypy
-(347 arquivos) e git diff --check aprovados. Sem migrations ou endpoints.
+Entrada mínima exata = total PAGÁVEL × percentual; a conversão CEILING preserva
+esse exato e produz mínimo em centavos. R$100,01 × 10% = 10.001 → mínimo 10.01.
+Entrada omitida usa mínimo pagável. Entrada explícita deve ser representável
+exatamente em centavos; nenhuma fração é arredondada. 1.000 equivale exatamente a
+1.00 na fronteira, enquanto 1.000001 é rejeitado.
 
-Revisão P2: coleção limitada antes de inspecionar pagamentos; checked_plan
-revalida estrutura antes de calcular. Nenhum DTO construído é autoridade.
+CASH: uma parcela integral, entrada zero, sem mínimos comerciais de entrada/parcela.
+INSTALLMENTS: 2..máximo da política (até 24), entrada adicional, residual positivo.
+Divisão em centavos com divmod; primeiras parcelas recebem os centavos restantes.
+PaymentTerms e PaymentLimits.evaluate validam o contrato final sem regras duplicadas.
+Nenhum ajuste automático, plano parcial, juros ou taxas. Ver ADR-022/024 e relatório
+SPRINT-05-entrega.md para validações finais e os commits adicionais da correção P1.

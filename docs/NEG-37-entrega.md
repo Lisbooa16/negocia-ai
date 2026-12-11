@@ -1,26 +1,24 @@
 ﻿# NEG-37 — Pricing Validator
 
-Implementada facade pura PricingValidator com FinancialAcceptance e
-PricingRejection. Recebe PolicyResolution original e resultados tipados;
-recalcula cada etapa pelos serviços existentes, com precedência determinística.
-Proveniência compara tenant/dívida/credor/carteira, política/versão, termos,
-versão de saldo, as_of, business_date, saldo e BRL. Não confia apenas no DTO.
-Ver ADR-024 para integração futura com NEG-39/40/41/43/46.
+Facade pura recebe a resolução original e desconto/plano/calendário tipados.
+Revalida estrutura e proveniência completa; recalcula cada estágio pelos serviços
+existentes e compara todos os campos, com precedência determinística.
 
-Fluxo validado: saldo R$5.000 → 52% → R$2.400 → entrada zero → 12 × R$200 →
-calendário mensal → aceitação exclusivamente financeira.
-Testes adulteram desconto, líquido, abatimento, saldo, entrada, modalidade,
-parcelas com soma preservada, datas, índices, tipos, duplicatas, ordem e versões.
+A revisão P1 do PR #24 adaptou a validação para precisão integral: saldo, líquido
+exato, abatimento exato, total pagável, abatimento pagável, ajuste assinado, mínimo
+exato e mínimo pagável são conferidos separadamente pela recomposição do plano.
+As duas conversões e seus modos/ajustes integram a igualdade do DTO.
 
-Validação real: 1334 testes unitários aprovados (30 novos); Mypy (349 arquivos),
-Ruff check/format e git diff --check aprovados. Integração integral em execução;
-seus resultados finais serão registrados em SPRINT-05-entrega.md.
-Sem migrations, endpoints, persistência, ofertas ou expiração.
+Testes alteram líquido/abatimento em 0.000001 com soma preservada, valor exato ou
+pagável da conversão, ajuste positivo/negativo, modo de arredondamento, mínimo
+exato/pagável/ajuste e abatimento pagável. Todos são rejeitados. Estrutura corrompida
+é erro técnico sanitizado, não rejeição comercial genérica.
 
-Revisão final adicionou matriz de contratos/adulterações: 1368 unitários aprovados;
-175 testes focados e 100% de linhas/branches no Money e domínio negotiation.
-Nenhum P0/P1 encontrado; P2 de validação antecipada corrigidos em commit adicional.
+Calendário continua sendo recomputado a partir do plano pagável, sem novos
+arredondamentos. Proveniência de tenant/dívida/credor/carteira, política/versão,
+termos, balance_version, as_of e business_date permanece integralmente comparada.
 
-Revisão P2 de pureza: timezone comercial carregado na inicialização do módulo,
-sem carregar dados externos nas chamadas de cálculo. Regressão dedicada aprovada.
-Suíte unitária final: 1369; testes novos: 176; Money/Pricing: 100% de cobertura.
+Fluxo de negócio preservado: saldo R$5000 → 52% → R$2400 → zero de entrada →
+12 × R$200 → calendário mensal → FinancialAcceptance, sem autorização de oferta.
+Integração futura NEG-39/40/41/43/46 e revalidação transacional descritas em ADR-024.
+Métricas e resultados finais: SPRINT-05-entrega.md. Sem migrations ou endpoints.

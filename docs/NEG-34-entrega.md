@@ -1,21 +1,18 @@
 ﻿# NEG-34 — Discount Calculator
 
-Serviço puro em modules.negotiation.domain.discount_calculator. Métodos initial
-(inicial da versão) e requested (percentual explícito) reutilizam DiscountLimits.
-DiscountCalculation preserva FinancialProvenance com a resolução completa isolada,
-Money base/abatimento/líquido e percentual nominal. PricingRejection só contém motivo.
-Erros estruturais propagam InvalidPolicyError/InvalidPricingError, sem saldo parcial.
+initial usa o desconto inicial da versão; requested valida o percentual nominal
+com DiscountLimits.evaluate. A resolução SELECTED inteira é revalidada e preservada
+em FinancialProvenance, incluindo saldo vigente, termos, IDs, versões e datas.
 
-Fórmula em inteiros: divmod(saldo_centavos * (10000 - pontos_base), 10000),
-somando um centavo quando resto >= 5000. Abatimento = saldo - líquido.
-A quantização pode produzir diferença de até meio centavo em relação ao percentual
-nominal; percentual efetivo não é nova autorização. Líquido zero é rejeitado.
-Snapshot inclui termos, IDs completos, versão do saldo, as_of e business_date;
-data comercial é conferida em America/Sao_Paulo, sem relógio ou I/O.
+Líquido exato = saldo vigente × (10000 - desconto_pontos_base) × 10^-4.
+Abatimento exato = saldo - líquido exato. Coeficientes inteiros e expoentes
+preservam todas as casas, sem quantização ou contexto Decimal do caller.
 
-Validação: 1243 testes unitários aprovados (25 novos nesta etapa); Mypy sem erros
-em 346 arquivos; Ruff check/format e git diff --check aprovados.
-Sem endpoints, migrations, persistência ou nova autorização.
+R$0,01 com 50% retorna 0.005; com 99,99% retorna 0.000001, ambos aceitos nesta
+etapa. A conversão para pagamento e eventual rejeição de pagável zero pertencem
+exclusivamente ao NEG-35. R$5000 com 52% mantém líquido exato R$2400 e abatimento R$2600.
 
-Revisão P2: consumidor revalida estrutura de DiscountCalculation antes de acessar
-proveniência. Adulteração de líquido/abatimento com soma preservada é rejeitada.
+DiscountCalculation é imutável e sanitizado; rejeições comerciais contêm só motivo.
+Corrupção estrutural gera exceção. checked_discount recalcula antes de consumir um DTO.
+A revisão P1 do PR #24 removeu o arredondamento prematuro. Métricas finais no
+relatório SPRINT-05-entrega.md. Sem persistência, oferta ou alteração de política.

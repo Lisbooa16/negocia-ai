@@ -146,8 +146,8 @@ def test_rejection_provenance_and_acceptance_contracts():
     with pytest.raises(InvalidPricingError):
         checked_discount(corrupted)
     with pytest.raises(ValueError):
-        Money.from_calculated(Decimal("1.005"), "BRL")
-    assert Money.from_calculated(Decimal("1.005"), Currency.BRL).cents == 101
+        Money(Decimal("1.005"), "BRL").to_payable()
+    assert Money(Decimal("1.005"), Currency.BRL).to_payable().payable.cents == 101
 
 
 def test_discount_revalidation_detects_sum_preserving_tamper():

@@ -1398,28 +1398,35 @@ Contratos, tabela de decisão e exemplos no
 [ADR-021](docs/adr/ADR-021-policy-conflict-resolution.md).
 Validações e medições em [NEG-32 — entrega](docs/NEG-32-entrega.md).
 
-## Money — NEG-33
+## Money e Pricing Engine — NEG-33 a NEG-37
 
-Money em modules.shared.domain.money valida BRL e centavos estritos. from_calculated
-usa arredondamento explícito; from_cents recebe inteiro estrito. Ver [ADR-022](docs/adr/ADR-022-money.md).
+`Money` em `modules.shared.domain.money` preserva o Decimal integral e sua escala.
+`Money(Decimal("1.25998"), Currency.BRL)` conserva 1.25998; `.cents` só converte
+valores exatamente representáveis em centavos. Os contratos existentes de
+`exact_amount`, saldos, PolicyTerms e PaymentTerms continuam estritos em centavos.
 
-## Pricing — NEG-34
+`DiscountCalculator.initial(resolution)` usa o inicial da versão selecionada;
+`requested(resolution, Decimal)` valida os limites e produz líquido/abatimento
+EXATOS. R$0,01 com 50% gera líquido 0.005; com 99,99%, líquido 0.000001.
 
-DiscountCalculator.initial(resolution) usa o desconto inicial; requested(resolution,
-Decimal) valida limites inclusivos. Retorna DiscountCalculation ou PricingRejection.
-A proveniência preserva a resolução inteira. Ver [NEG-34](docs/NEG-34-entrega.md).
+`PaymentCalculator.calculate(discount, mode, count, down_payment=None)` aplica
+HALF_UP na fronteira contratual e guarda `conversion.exact`, `conversion.payable`,
+`conversion.adjustment` assinado e `payable_discount`. Expõe `exact_total`,
+`total`, `conversion_adjustment`, `minimum_down_payment_exact` e
+`minimum_down_payment_payable`. Entrada mínima é calculada exatamente sobre o
+total pagável e convertida por CEILING. Parcelas usam centavos inteiros, com
+resíduos nas primeiras parcelas. Entrada explícita não representável em centavos
+e total pagável zero são rejeitados.
 
-PaymentCalculator.calculate(discount, PaymentMode.INSTALLMENTS, 12) produz plano
-ou PricingRejection, com entrada omitida calculada por teto e centavos residuais
-nas primeiras parcelas. Ver [NEG-35](docs/NEG-35-entrega.md).
+`PaymentScheduler.generate(plan, first_payment_date)` usa os valores pagáveis,
+âncora mensal e NO_ADJUSTMENT, sem arredondar. `PricingValidator.validate(...)`
+recalcula representações exatas e pagáveis, ajustes, mínimos e calendário,
+comparando a resolução original. Retorna FinancialAcceptance ou PricingRejection.
+Aceitação financeira não autoriza oferta nem estabelece elegibilidade definitiva.
 
-PaymentScheduler.generate(plan, first_payment_date) retorna calendário mensal com
-âncora original e NO_ADJUSTMENT; data comercial deriva da resolução. Ver
-[ADR-023](docs/adr/ADR-023-payment-schedule.md) e [NEG-36](docs/NEG-36-entrega.md).
-
-PricingValidator.validate(resolution, discount, plan, schedule) recalcula o fluxo
-completo. FinancialAcceptance representa somente aceitação financeira, sem oferta
-ou elegibilidade definitiva. Ver [ADR-024](docs/adr/ADR-024-pricing-composition.md).
+O domínio `modules.negotiation.domain` depende apenas dos contratos puros de
+`modules.policy.domain` e `modules.shared.domain`. Não há persistência ou endpoints.
+A composição é `PolicyResolution → desconto exato → plano pagável → calendário → validação`.
 
 Exemplo completo, sintético e executável, sem serviços:
 
@@ -1427,16 +1434,7 @@ Exemplo completo, sintético e executável, sem serviços:
 uv run python docs/examples/pricing_engine.py
 ```
 
-O exemplo constrói os contratos públicos de policy, resolve uma única versão,
-calcula desconto/parcelamento/calendário e valida o resultado. Não cria oferta.
-A construção manual de resolução não estabelece autorização ou atualidade.
-
-O domínio `modules.negotiation.domain` depende apenas dos contratos puros de
-`modules.policy.domain` e `modules.shared.domain`. A cadeia interna é
-`PolicyResolution → DiscountCalculator → PaymentCalculator → PaymentScheduler → PricingValidator`.
-Persistência e endpoints permanecem fora do Pricing Engine.
-
-Exemplo Money: cole em `uv run python`, executado na raiz do repositório:
+Exemplo Money: cole em `uv run python`, executado na raiz:
 
 ```python
 import sys
@@ -1446,9 +1444,14 @@ sys.path.insert(0, "src")
 from modules.shared.domain.currency import Currency
 from modules.shared.domain.money import Money
 
-assert Money(Decimal("1.20"), Currency.BRL).cents == 120
-assert Money.from_calculated(Decimal("1.005"), Currency.BRL).amount == Decimal("1.01")
+money = Money(Decimal("1.25998"), Currency.BRL)
+conversion = money.to_payable()
+assert conversion.exact.amount == Decimal("1.25998")
+assert conversion.payable.amount == Decimal("1.26")
+assert conversion.adjustment == Decimal("0.00002")
 ```
 
-Os resultados de validação, decisões e limites estão no
-[relatório da Sprint 5](docs/SPRINT-05-entrega.md).
+Decisões: [ADR-022](docs/adr/ADR-022-money.md),
+[ADR-023](docs/adr/ADR-023-payment-schedule.md) e
+[ADR-024](docs/adr/ADR-024-pricing-composition.md).
+Validação e limitações no [relatório da Sprint 5](docs/SPRINT-05-entrega.md).

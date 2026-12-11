@@ -10,3 +10,7 @@ Validação real: 1304 testes unitários aprovados (24 novos), Mypy (348 arquivo
 Ruff check/format e git diff --check aprovados. Cobertos dias 28..31, fevereiro,
 mudança de ano, limite 0/365, CASH, entrada, 24 parcelas, fim de semana e overflow.
 Sem migrations, endpoints ou persistência.
+
+Correção P1 do PR #24: PaymentPlan.total agora é o total pagável explicitamente
+convertido no NEG-35. O calendário conserva esses valores; sua implementação de
+datas e âncora mensal foi preservada, sem nenhuma nova quantização.

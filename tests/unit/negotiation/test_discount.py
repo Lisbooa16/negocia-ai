@@ -18,24 +18,23 @@ from tests.unit.negotiation.helpers import resolution
 @pytest.mark.parametrize(
     "balance,pct,net",
     [
-        ("5000", "52", 240000),
-        ("0.01", "50", 1),
-        ("0.01", "99.99", None),
-        ("5000", "0", 500000),
-        ("9999999999999999.99", "99.99", 100000000000000),
-        ("100", "99.99", 1),
-        ("1", "99.99", None),
+        ("5000", "52", "2400"),
+        ("0.01", "50", "0.005"),
+        ("0.01", "99.99", "0.000001"),
+        ("5000", "0", "5000"),
+        ("9999999999999999.99", "99.99", "999999999999.999999"),
+        ("100", "99.99", "0.01"),
+        ("1", "99.99", "0.0001"),
     ],
 )
 def test_exact_discount(balance, pct, net):
+    from modules.shared.domain.exact_arithmetic import exact_difference
+
     original = resolution(balance)
     result = DiscountCalculator().requested(original, Decimal(pct))
-    if net is None:
-        assert isinstance(result, PricingRejection)
-        return
     assert isinstance(result, DiscountCalculation)
-    assert result.net.cents == net
-    assert result.base.cents == result.net.cents + result.discount.cents
+    assert result.net.amount == Decimal(net)
+    assert result.discount.amount == exact_difference(result.base.amount, result.net.amount)
     assert result.provenance.resolution == original
     assert result == DiscountCalculator().requested(original, Decimal(pct))
     assert repr(result) == "DiscountCalculation()"

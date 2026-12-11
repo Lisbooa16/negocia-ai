@@ -1,41 +1,43 @@
 # Sprint 5 — NEG-5: Pricing Engine
 
-Data: 11/12/2026. Branch: `feat/NEG-33-37-pricing-engine`. Base: `develop`.
+Data: 11/12/2026. Branch: feat/NEG-33-37-pricing-engine.
+PR único: https://github.com/Lisbooa16/negocia-ai/pull/24, base develop.
+Sem merge e sem alteração de status no Jira.
 
 ## Objetivo e escopo
 
-Entregar cálculos reproduzíveis em BRL, sem juros/taxas, sobre uma dívida e uma
-única versão de política selecionada: Money (NEG-33), desconto (NEG-34), entrada
-e parcelas (NEG-35), vencimentos (NEG-36) e validação integral (NEG-37).
-Os cinco cards têm commits funcionais separados; não houve squash ou merge.
+NEG-33 Money, NEG-34 desconto, NEG-35 entrada/parcelamento, NEG-36 calendário,
+NEG-37 validação integral: cinco cards, 21 SP. Domínio puro em shared/negotiation,
+sem juros/taxas, uma dívida e uma única versão de política por cálculo.
+Sem endpoints, migrations, persistência, alterações de permissões/autenticação,
+isolamento, locks, constraints, auditoria ou CI. Não há IA, oferta ou acordo.
 
-Sem persistência financeira, migrations, endpoints, alteração de RBAC, auditoria,
-locks, constraints ou CI. Não implementados elegibilidade definitiva, oferta,
-contraproposta, expiração, aceite, acordo, cobrança, pagamento bancário ou IA.
+## Baseline, histórico e re-review
 
-## Baseline e fontes
+Base develop confirmada por fetch/pull --ff-only:
+7b4cd399fc5ed891f4005ccc9b413163a4979cab, sem commits posteriores no início.
+Árvore inicial limpa. Baseline unitário local: 1193 aprovados. Baseline remoto:
+2749 testes e 97% de cobertura; três jobs aprovados no
+[run do merge 48836349718](https://github.com/Lisbooa16/negocia-ai/actions/runs/48836349718).
+Referência fornecida: PR #23 e run 48836115728. Fontes Jira consultadas sem escrita.
 
-`git fetch origin` e `git pull --ff-only origin develop` confirmaram
-`7b4cd399fc5ed891f4005ccc9b413163a4979cab`, sem commits posteriores. Árvore inicial
-limpa; branch criada a partir desse SHA. Baseline unitário local: 1193 aprovados
-em 12,12 s. `uv sync --locked` aprovado, Python 3.11.1.
+A instrução mais recente do usuário e as revisões do PR #24 determinaram precisão
+integral durante cálculos e conversão apenas na fronteira contratual. Foram lidas
+as reviews [6303875766](https://github.com/Lisbooa16/negocia-ai/pull/24#pullrequestreview-6303875766)
+e [6305051425](https://github.com/Lisbooa16/negocia-ai/pull/24#pullrequestreview-6305051425),
+além do acompanhamento do commit documental 83a41e3. Os sete commits anteriores
+e esse commit documental foram preservados, sem squash, rebase ou force push.
+A convenção inicial de centavos foi substituída por esta decisão vigente.
+CI verde da convenção anterior não valida os critérios corrigidos.
 
-Jira NEG-33..37 consultado pela integração, sem alterar status ou comentar.
-Referência informada: PR #23, run 48836115728, 2749 testes e cobertura 97%.
-Também confirmado o CI do próprio merge em develop:
-[run 48836349718](https://github.com/Lisbooa16/negocia-ai/actions/runs/48836349718),
-com três jobs aprovados e logs do Backend Validation: 2749 aprovados, cobertura
-97%, 6884 statements/187 não cobertos, 1292 branches/77 parciais.
-Essa evidência remota de baseline não é apresentada como execução local da sprint.
-
-## Arquitetura e contratos públicos internos
+## Arquitetura e integração
 
 ```mermaid
 flowchart LR
-    R[PolicyResolution SELECTED] --> D[DiscountCalculator]
-    M[Money BRL] --> D
-    D --> P[PaymentCalculator]
-    P --> S[PaymentScheduler]
+    R[PolicyResolution SELECTED] --> D[DiscountCalculator: exato]
+    M[Money: Decimal integral] --> D
+    D --> P[PaymentCalculator: conversão contratual]
+    P --> S[PaymentScheduler: valores pagáveis]
     R --> V[PricingValidator]
     D --> V
     P --> V
@@ -43,179 +45,181 @@ flowchart LR
     V --> A[FinancialAcceptance ou PricingRejection]
 ```
 
-| Contrato | Comportamento |
+Shared fornece Money, MonetaryConversion e operações exatas por coeficientes
+inteiros/expoentes. Negotiation usa somente os contratos puros de shared/policy.
+Sem Django, DRF, ORM, Redis, I/O ou relógio nas chamadas de cálculo.
+Timezone comercial fixa carregada na inicialização; business_date vem do snapshot.
+
+## Contratos públicos internos
+
+| Contrato | Responsabilidade |
 | --- | --- |
-| `Money(amount: Decimal, currency: Currency)` | Estrito, frozen/slotted, escala até 2, limite Decimal(18,2), zero permitido |
-| `Money.from_calculated(amount, currency, rounding=ROUND_HALF_UP)` | Quantização explícita; também permite ROUND_CEILING |
-| `Money.from_cents(int, currency=Currency.BRL)` / `.cents` | Conversão exata com validação de faixa/tipo |
-| `DiscountCalculator.initial(resolution)` | Desconto inicial da versão selecionada |
-| `DiscountCalculator.requested(resolution, percentage)` | Limites inclusivos via DiscountLimits.evaluate |
-| `PaymentCalculator.calculate(discount, mode, installment_count, down_payment=None)` | CASH ou INSTALLMENTS; entrada explícita Money |
-| `PaymentScheduler.generate(plan, first_payment_date)` | Primeiro pagamento explícito; date estrito |
-| `PricingValidator.validate(resolution, discount, plan, schedule)` | Recalcula todos os estágios da resolução original |
+| Money(Decimal, Currency.BRL) | Preserva valor/escala integral; finito, não negativo, até MAX_AMOUNT |
+| Money.cents / from_cents(int) | Conversão exata; fração de centavo é rejeitada, sem arredondar |
+| Money.to_payable(rounding=ROUND_HALF_UP) | MonetaryConversion com exact, payable, adjustment assinado e rounding |
+| DiscountCalculator.initial / requested | Líquido e abatimento EXATOS, usando DiscountLimits |
+| PaymentCalculator.calculate | Fronteira HALF_UP, mínimo exato/CEILING e distribuição em centavos |
+| PaymentScheduler.generate | Calendário mensal dos valores já pagáveis, sem conversão |
+| PricingValidator.validate | Recompõe todos os estágios a partir da resolução original |
 
-Resultados aceitos: DiscountCalculation, PaymentPlan, PaymentSchedule e
-FinancialAcceptance; todos imutáveis. FinancialProvenance conserva resolução
-completa isolada, incluindo tenant/dívida/credor/carteira, identidade e número da
-versão de política, termos/limites, balance_version, as_of, business_date, BRL e
-saldo vigente. Não se usa saldo original. Campos financeiros e proveniência
-não aparecem nos repr dos resultados. PricingRejection contém só razão enumerada.
+Money e todos os resultados são frozen/slotted; valores/percentuais/proveniência
+não aparecem nos repr ou erros. exact_amount mantém assinatura, validações e erros
+anteriores; campos Decimal de saldo, PolicyTerms e PaymentTerms permanecem estritos
+em centavos. from_calculated foi substituída por to_payable para conservar a origem.
 
-Domain e application não dependem de Django/DRF/ORM/Redis. Shared fornece Money;
-negotiation depende exclusivamente dos contratos puros de policy e shared.
-Não há busca de política, consulta de banco, relógio ou escrita nos cálculos.
+DiscountCalculation conserva base, discount e net exatos e percentual nominal.
+FinancialProvenance contém resolução isolada completa: tenant/debt/creditor/portfolio,
+policy/version/numero da versão, termos, balance_version, as_of, business_date,
+BRL e saldo vigente. O valor original da dívida não participa do cálculo.
 
-## Fórmulas e precisão
+PaymentPlan preserva desconto e proveniência, conversion (exato/pagável/ajuste),
+payable_discount, minimum_down_payment (conversão exata/pagável/ajuste), modalidade,
+entrada e parcelas. Propriedades: exact_total, total, conversion_adjustment,
+minimum_down_payment_exact e minimum_down_payment_payable.
+Rejeições transportam somente motivo controlado, sem condições parcialmente aceitas.
+Erros de contrato/snapshot não são mascarados como rejeição comercial.
 
-- Entradas estritas não são arredondadas, inclusive `Decimal("1.000")` é inválido.
-- `exact_amount` preserva assinatura e mensagens públicas. Contexto Decimal
-  completo fixa precisão/rounding/Emin/Emax/flags/traps e não herda DefaultContext.
-- Zero negativo torna-se zero positivo apenas no Money; consumidores anteriores
-  conservam seus contratos. Valor máximo: `9999999999999999.99`.
-- Líquido: `divmod(saldo_centavos * (10000 - desconto_pontos_base), 10000)`;
-  acrescentar um centavo se resto >= 5000. Um único HALF_UP no líquido.
-- Abatimento: saldo menos líquido em centavos, sem arredondamento independente.
-  Líquido zero é rejeitado, sem piso artificial. Percentual autorizado é nominal;
-  a quantização admite diferença de até meio centavo, sem nova autorização efetiva.
-- Entrada mínima: `(total_centavos * pontos_base + 9999) // 10000` (CEILING).
-  Omissão calcula mínimo; zero explícito é validado sem ajuste.
-- Parcelas: `q, r = divmod(residual_centavos, n)`; primeiras r recebem q+1,
-  restantes q. Entrada não conta no n; soma exata, diferença máxima de um centavo.
-- CASH tem uma parcela integral, entrada zero e ignora mínimos comerciais de
-  entrada/parcela. INSTALLMENTS exige 2..máximo da política, limitado a 24,
-  residual positivo e mínimo em todas as parcelas, validado por PaymentLimits.
+## Fórmulas e arredondamento
 
-Nenhum float, saturação, clamp, ajuste automático ou contexto Decimal do caller
-interfere nos resultados. Flags, traps e configurações do caller são preservados.
+1. Líquido exato = saldo × (10000 - desconto_pontos_base) × 10^-4.
+2. Abatimento exato = saldo - líquido exato. Nenhuma quantização no NEG-34.
+3. Total pagável = HALF_UP(líquido exato, centavos), exclusivamente no NEG-35.
+4. Ajuste assinado = total pagável - líquido exato; não é Money negativo.
+5. Abatimento pagável = saldo - total pagável.
+6. Entrada mínima exata = total PAGÁVEL × percentual em pontos-base × 10^-4.
+7. Entrada mínima pagável = CEILING(mínimo exato, centavos).
+8. q,r = divmod(residual_centavos,n); primeiras r parcelas recebem q+1, demais q.
 
-## Exemplos e calendário
+Duas identidades: saldo = abatimento exato + líquido exato;
+saldo = abatimento pagável + total pagável. Ajuste conserva toda diferença.
+Nenhum float, clamp, saturação, juros, taxa, piso artificial ou ajuste automático.
+Resultado não depende de precisão/rounding/traps/flags/Emin/Emax do caller ou de
+DefaultContext. Aritmética exata usa inteiros; quantização usa contexto completo isolado.
 
-| Entrada | Resultado validado |
+CASH tem uma parcela integral e entrada zero, ignorando mínimos comerciais.
+INSTALLMENTS tem 2..máximo da política, até 24; entrada não conta como parcela.
+Residual e parcelas são positivos e cada parcela respeita o mínimo da política.
+Entrada explícita deve ser exatamente representável em centavos; não é arredondada.
+Total pagável zero é rejeitado no NEG-35, mesmo com líquido exato positivo.
+
+## Exemplos verificados
+
+| Entrada | Exato / pagável / ajuste |
 | --- | --- |
-| R$5000; desconto 52% | Líquido R$2400 e abatimento R$2600 |
-| R$2400; entrada zero; 12 parcelas | 12 × R$200 |
-| R$100; entrada zero; 3 parcelas | R$33,34 / R$33,33 / R$33,33 |
-| R$100,01; entrada mínima 10% | Entrada R$10,01 |
-| R$0,01; desconto 50% | Líquido R$0,01 |
-| R$0,01; desconto 99,99% | Rejeição NON_POSITIVE_NET |
+| Saldo 0.01; desconto 50% | Líquido 0.005; pagável 0.01; ajuste +0.005 |
+| Saldo 0.01; desconto 99.99% | Líquido 0.000001 aceito; pagável zero rejeitado no NEG-35 |
+| Saldo 14.60; desconto 91.37% | 1.25998 → 1.26; ajuste +0.00002 |
+| Saldo 14.60; desconto 91.41% | 1.25414 → 1.25; ajuste -0.00414 |
+| Total pagável 100.01; mínimo 10% | Mínimo exato 10.001; pagável 10.01 |
+| Saldo 5000; desconto 52%; entrada zero | Líquido/pagável 2400; 12 × 200 |
+| Total 100; entrada zero; 3 parcelas | 33.34 / 33.33 / 33.33 |
 
-Exemplo executável: `uv run python docs/examples/pricing_engine.py`, aprovado.
-O script usa somente contratos públicos e dados sintéticos, sem infraestrutura.
+Exemplos executáveis: README e `uv run python docs/examples/pricing_engine.py`.
+Dados sintéticos, sem autorização ou atualidade estabelecida por construção manual.
 
-Data comercial vem do snapshot NEG-32; timezone America/Sao_Paulo, instantes
-UTC. Primeiro pagamento no intervalo inclusivo 0..first_payment_max_days.
-Âncora mensal original, por exemplo 31/01/2028 → 29/02 → 31/03 → 30/04.
-Com entrada positiva, entrada na primeira data e parcelas a partir do próximo mês;
-sem entrada, primeira parcela na primeira data. CASH: pagamento único.
-NO_ADJUSTMENT preserva sábados, domingos e feriados. Calendários configuráveis
-exigirão novo contrato/versionamento. Overflow rejeita sem calendário parcial.
+## Calendário e validador
 
-## Validação e revisão
+date estrito, sem datetime; primeiro pagamento explícito, com prazo inclusivo
+0..first_payment_max_days avaliado por PaymentLimits. Âncora original mensal:
+31/01/2028 → 29/02 → 31/03 → 30/04. Entrada positiva na primeira data e parcelas
+a partir do mês seguinte; sem entrada, primeira parcela na primeira data.
+CASH tem um item. NO_ADJUSTMENT: fins de semana e feriados preservados.
+Overflow rejeita sem calendário parcial. Calendário útil exigirá contrato futuro.
+Implementação de datas do NEG-36 preservada, sem novo arredondamento.
 
-Ordem: estrutura/proveniência → desconto/líquido → pagamentos → calendário.
-Comparação integral impede aceitar plano adulterado mesmo com soma preservada,
-calendário reordenado, duplicado, incompleto ou snapshot de outra origem.
-Razões comerciais de DiscountLimits/PaymentLimits são preservadas. Erros de tipo,
-contrato ou snapshot corrompido propagam exceções sanitizadas e não viram ausência
-de política ou aprovação parcial.
+Precedência do validador: estrutura/proveniência → desconto exato → pagamentos e
+conversões → calendário. Recalcula pelos serviços, sem duplicar fórmulas.
+Compara representações exatas/pagáveis, ajustes, mínimos, centavos, ordem, tipos,
+índices e datas. Detecta adulterações de 0.000001 mesmo com soma preservada,
+além de alterações do ajuste assinado, mínimo e abatimento pagável.
 
-Revisão completa contra develop: nenhum P0/P1. Corrigidos P2 de pureza (timezone
-carregado fora das chamadas), validação da moeda
-antes de quantizar, limite de coleção antes de percorrer e revalidação estrutural
-nos consumidores de DTO. Regressões cobrem adulteração mantendo a identidade
-financeira. Nenhum P2 conhecido permaneceu. Nenhum P3 identificado.
+## Correções P1
 
-| Etapa | Testes unitários aprovados |
+| Apontamento | Correção e evidência |
 | --- | --- |
-| Baseline | 1193 |
-| NEG-33 | 1218 |
-| NEG-34 | 1243 |
-| NEG-35 | 1280 |
-| NEG-36 | 1304 |
-| NEG-37 | 1334 |
-| Revisão final | 1369 (176 novos) |
+| Money rejeitava precisão adicional | Preserva escala e separa cents exato de MonetaryConversion; testes 1.25998/1.000/0.000001 |
+| Desconto arredondava prematuramente | Produto exato por coeficientes; testes 0.005 e 0.000001 aceitos |
+| Plano não preservava conversão/mínimo | Conversões completas, abatimento pagável e mínimos exato/CEILING; adulterações rejeitadas |
 
-176 testes focados Money/Pricing aprovados, com **100% de linhas e branches**
-nesses novos módulos. Mypy final: 349 arquivos sem erros.
+Os três P1 foram implementados e cobertos por testes. Revisão externa permanece
+pendente; nenhuma thread foi marcada como resolvida automaticamente.
+Revisão interna não identificou P0 ou P1/P2 remanescente no código corrigido.
 
-| Comando | Resultado real |
+## Validações da correção
+
+Unitários: 1419 aprovados (1193 baseline + 226 novos, 50 acima da versão anterior).
+Foco Money/arithmetic/negotiation: 226 aprovados, 100% de linhas e branches.
+Mypy: 350 arquivos sem erros. Ruff check/format aprovados. Nenhuma configuração
+de cobertura, segurança, CI ou teste legado foi enfraquecida.
+
+| Comando | Resultado da versão corrigida |
 | --- | --- |
-| `uv sync --locked` | Aprovado |
-| `uv run ruff check .` | Aprovado |
-| `uv run ruff format --check .` | Aprovado |
-| `uv run mypy src` | Aprovado |
-| `uv run python manage.py check` | Sem problemas |
-| `uv run python manage.py makemigrations --check --dry-run` | Nenhuma alteração |
-| `uv run python manage.py spectacular --validate --fail-on-warn` | Aprovado |
-| `uv run pre-commit run --all-files` | Aprovado; hooks também executados nos commits |
-| `uv run pytest tests/unit -q` | 1369 aprovados |
-| `uv run pytest tests/integration -q` | Em execução, resultado final pendente |
-| `uv run pytest --cov=src --cov-branch --cov-report=term-missing` | Em execução, resultado final pendente |
-| `git diff --check origin/develop...HEAD` | A conferir após commit documental final |
+| uv sync --locked | Aprovado |
+| uv run ruff check . / ruff format --check . | Aprovados |
+| uv run mypy src | Aprovado, 350 arquivos |
+| manage.py check | Aprovado |
+| makemigrations --check --dry-run | Nenhuma alteração |
+| spectacular --validate --fail-on-warn | Aprovado |
+| pre-commit run --all-files | Aprovado |
+| pytest tests/unit -q | 1419 aprovados |
+| pytest tests/integration -q | Pendente no novo snapshot |
+| pytest --cov=src --cov-branch --cov-report=term-missing | Pendente no novo snapshot |
+| git diff --check | Aprovado no diff local; repetir após commit final |
 
-## Ambiente real e Docker
+Resultados históricos ANTERIORES à correção: Linux 2925 aprovados, cobertura 97%
+em 947,66 s; integração Linux 1556 aprovados em 595,88 s. Ambas tiveram aviso no
+teardown do banco (statement timeout), sem falha de teste. Windows: integração
+1555 aprovados/1 falha e suíte completa 2924 aprovados/1 falha no teste legado
+identity/test_rate_limiter.py::test_limit_remains_enforced_in_last_fraction_of_second
+(janela Redis de 400 ms). Não contabilizados como aprovação. Regressão do mesmo
+arquivo repetida por IPv4 explícito: 7 aprovados em 8,41 s, sem alterar o teste.
+Os resultados históricos não substituem a validação do código corrigido.
 
-PostgreSQL 17.12 e Redis 7.4.12 reais em containers do projeto
-`negocia-sprint05`, com portas locais 15435/16385 e API 18005, sem tocar outros
-serviços. Integração e cobertura usam bancos separados e Redis 15/14.
-A medição intermediária de cobertura foi interrompida após a última correção; a
-execução final foi reiniciada com código congelado e coleta de 2925 testes.
-Compose validado, imagem construída, três serviços com healthcheck saudável,
-migrations aplicadas duas vezes (segunda sem pendências), chave sintética
-inicializada duas vezes, readiness HTTP 200, usuário UID 10001 e conexões reais
-PostgreSQL/Redis verificadas. Nenhum segredo real foi usado nos arquivos temporários.
+## Docker, limitações e segurança
 
-Uma primeira execução de integração foi interrompida e descartada: ao subir a API,
-Compose recriou as dependências e interferiu na execução em andamento. Repetição
-integral iniciada com os serviços estáveis; a tentativa descartada não conta como
-aprovação. Não há substituição por SQLite para constraints/concorrência.
-Smoke básico repetido em projeto separado negocia-sprint05-smoke (API 18006).
-A revisão automática de aprovação rejeitou o comando para parar somente o Redis
-desse segundo ambiente, com motivo genérico “blocked by policy”. O comando não foi
-executado; indisponibilidade não foi simulada localmente e não se tentou contornar
-a restrição. O job Docker Smoke Test remoto preservado cobre esse cenário.
+PostgreSQL 17.12 e Redis 7.4.12 reais. Projetos isolados negocia-sprint05 e
+negocia-sprint05-smoke, API 18005/18006 e portas de teste 15435/16385.
+Compose validado, imagem construída, serviços saudáveis, migrations aplicadas
+duas vezes, chave sintética inicializada duas vezes, UID 10001, readiness 200 e
+conexões PostgreSQL/Redis verificadas. Sem interrupção de serviços alheios.
+
+A revisão automática de aprovação rejeitou o comando para parar o Redis do
+segundo projeto isolado, motivo “blocked by policy”. Smoke local de indisponibilidade
+não foi executado; restrição não foi contornada. O job Docker Smoke Test existente
+no CI cobre indisponibilidade; seu resultado no SHA final deve ser observado.
+
+Uma tentativa inicial de integração foi descartada após Compose recriar dependências.
+Medições intermediárias interrompidas não contam como aprovação. Os testes finais
+usam snapshot Git imutável, bancos e bancos Redis dedicados. Não há SQLite como
+substituto de constraints/concorrência PostgreSQL. Temporários contêm só dados sintéticos.
 
 ## Commits e arquivos
 
-| Etapa | Commit |
+| Etapa | Commit preservado |
 | --- | --- |
-| NEG-33 | `8a2b4e0` — feat(NEG-33): implement money value object |
-| NEG-34 | `f156d48` — feat(NEG-34): implement discount calculator |
-| NEG-35 | `c993f9a` — feat(NEG-35): implement payment calculator |
-| NEG-36 | `1686153` — feat(NEG-36): implement payment schedule |
-| NEG-37 | `b0e5528` — feat(NEG-37): implement pricing validator |
-| Revisão | `6ac1e28` — fix(NEG-5): revalidate pricing contracts at service boundaries |
-| Pureza | `3ef0f68` — fix(NEG-5): keep timezone loading outside pricing calculations |
+| NEG-33 | 8a2b4e0 |
+| NEG-34 | f156d48 |
+| NEG-35 | c993f9a |
+| NEG-36 | 1686153 |
+| NEG-37 | b0e5528 |
+| Fronteiras | 6ac1e28 |
+| Timezone | 3ef0f68 |
+| Documentação anterior | 83a41e3 (nome original preservado) |
 
-Arquivos de produção: shared/domain/decimals.py e money.py; negociação em
-src/modules/negotiation/domain/{contracts,discount_calculator,payment_calculator,
-payment_schedule,pricing_validator}.py, além dos __init__.py de pacote.
-Testes: tests/unit/test_money.py e tests/unit/negotiation/{helpers,test_discount,
-test_payment,test_schedule,test_validator,test_contract_boundaries}.py e __init__.py.
-Documentação: README, NEG-33..37-entrega.md, este relatório, ADR-022/023/024 e
-exemplo docs/examples/pricing_engine.py. Sem alterações de dependências ou CI.
+A correção P1 usa commits adicionais identificáveis, sem reescrever os anteriores.
+Arquivos afetados: shared/domain/{money,exact_arithmetic}.py;
+negotiation/domain/{contracts,discount_calculator,payment_calculator,pricing_validator}.py;
+testes Money e negotiation, incluindo test_exact_precision.py; README, ADR-022,
+ADR-024 e relatórios NEG-33..37/SPRINT-05. Scheduler preservado; nenhuma migration,
+interface externa, permissão ou dependência de projeto adicionada.
 
-## Limitações, riscos e Sprint 6
+## Preparação para Sprint 6 e riscos
 
-Aceitação financeira não estabelece autorização de oferta, elegibilidade definitiva,
-reserva, aceite do consumidor ou acordo. Snapshots podem ficar obsoletos depois da
-leitura; não há proteção contra SQL privilegiado nem contra manipulação arbitrária
-de memória por código com privilégios de processo. DTO frozen não substitui validação.
-
-NEG-39 tratará elegibilidade; NEG-40 oferta inicial; NEG-41 contraproposta;
-NEG-43 versionamento/validade (incluindo offer_expiry_hours); NEG-46 formalização.
-Essas operações deverão revalidar identidade, autorização, estado financeiro e
-versão de política sob locks Tenant-first e transação adequada; persistir snapshots
-e auditoria tipada no commit responsável. Nenhum expires_at é produzido aqui.
-
-PR e CI remoto: pendentes das validações locais finais. Nenhum card Jira marcado
-como concluído; revisão externa e merge permanecem fora desta execução.
-
-## Divergência de fonte registrada
-
-O épico NEG-5 consultado apresenta proposta de precisão integral para Money,
-com conservação de diferença assinada na conversão. Isso diverge da missão
-explícita do usuário e dos critérios consultados de NEG-33..37, que exigem Money
-estrito em centavos. Esta entrega segue a missão explícita e os cards: escala
-inválida rejeitada na construção; arredondamento somente na factory/cálculos
-explicitamente previstos. Decisão registrada em ADR-022, sem alterar o Jira.
+Aceitação financeira não é autorização de oferta, reserva, aceite ou acordo.
+Snapshots podem ficar obsoletos; frozen não impede código privilegiado de modificar
+memória. Consumidores devem usar a validação e refazer o estado na transação final.
+NEG-39 tratará elegibilidade, NEG-40 oferta inicial, NEG-41 contraproposta,
+NEG-43 versões/validade e NEG-46 formalização. Revalidar identidade, autorização,
+saldo e política sob locks Tenant-first; persistir snapshots e auditoria tipada no
+commit responsável. Não gerar expires_at aqui nem confundir prazo de oferta com
+prazo do primeiro pagamento. PR permanece aberto para revisão externa, sem merge.

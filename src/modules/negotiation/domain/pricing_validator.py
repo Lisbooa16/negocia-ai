@@ -2,9 +2,10 @@
 
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
 
 from modules.policy.domain.policy_resolution import PolicyResolution, PolicyResolutionStatus
-from modules.shared.domain.money import Money
+from modules.shared.domain.money import MonetaryConversion, Money
 
 from .contracts import (
     FinancialProvenance,
@@ -64,6 +65,21 @@ def validate_shape(
                 raise InvalidPricingError("Typed monetary conditions required")
             Money(money.amount, money.currency)
     for current_plan in (plan, schedule.plan):
+        for conversion in (current_plan.conversion, current_plan.minimum_down_payment):
+            if type(conversion) is not MonetaryConversion:
+                raise InvalidPricingError("Typed monetary conversion required")
+            if (
+                not isinstance(conversion.adjustment, Decimal)
+                or not conversion.adjustment.is_finite()
+            ):
+                raise InvalidPricingError("Finite conversion adjustment required")
+            for money in (conversion.exact, conversion.payable):
+                if type(money) is not Money:
+                    raise InvalidPricingError("Typed conversion values required")
+                Money(money.amount, money.currency)
+        if type(current_plan.payable_discount) is not Money:
+            raise InvalidPricingError("Typed payable discount required")
+        Money(current_plan.payable_discount.amount, current_plan.payable_discount.currency)
         if (
             type(current_plan.installments) is not tuple
             or not 1 <= len(current_plan.installments) <= 24

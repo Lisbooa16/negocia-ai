@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from modules.policy.domain.policy_resolution import PolicyResolution, PolicyResolutionStatus
+from modules.shared.domain.exact_arithmetic import basis_point_amount, exact_difference
 from modules.shared.domain.money import Money
 
 from .contracts import (
@@ -30,7 +31,9 @@ class DiscountCalculation:
             if type(money) is not Money:
                 raise InvalidPricingError("Typed monetary result required")
             Money(money.amount, money.currency)
-        if self.net.cents <= 0 or self.base.cents != self.discount.cents + self.net.cents:
+        if self.net.amount <= 0 or self.discount.amount != exact_difference(
+            self.base.amount, self.net.amount
+        ):
             raise InvalidPricingError("Inconsistent discount identity")
         if not isinstance(self.nominal_pct, Decimal):
             raise InvalidPricingError("Typed nominal percentage required")
@@ -60,17 +63,12 @@ class DiscountCalculator:
         assert decision.percentage is not None
         base = Money(snapshot.context.outstanding_amount, snapshot.context.currency)
         basis_points = Money(decision.percentage, base.currency).cents
-        # Round net exactly once: quotient plus half-up remainder. No Decimal
-        # multiplication, context, double rounding or independently rounded discount.
-        quotient, remainder = divmod(base.cents * (10000 - basis_points), 10000)
-        net_cents = quotient + (remainder >= 5000)
-        if net_cents == 0:
-            return PricingRejection(PricingRejectionReason.NON_POSITIVE_NET)
+        net = Money(basis_point_amount(base.amount, 10000 - basis_points), base.currency)
         return DiscountCalculation(
             FinancialProvenance(snapshot),
             base,
-            Money.from_cents(base.cents - net_cents),
-            Money.from_cents(net_cents),
+            Money(exact_difference(base.amount, net.amount), base.currency),
+            net,
             decision.percentage,
         )
 
