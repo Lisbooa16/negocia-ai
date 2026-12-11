@@ -16,6 +16,7 @@ class AuditActorKind(StrEnum):
 
 
 class AuditAction(StrEnum):
+    POLICY_RESOLVE = "policy.resolve"
     POLICY_VERSION_CREATE = "policy.version.create"
     POLICY_VERSION_PUBLISH = "policy.version.publish"
     POLICY_STATUS_CHANGE = "policy.status.change"
@@ -56,6 +57,9 @@ class AuditAction(StrEnum):
 
 
 class AuditReason(StrEnum):
+    NO_APPLICABLE_POLICY = "NO_APPLICABLE_POLICY"
+    POLICY_CONFLICT = "POLICY_CONFLICT"
+    DEBT_NOT_ELIGIBLE = "DEBT_NOT_ELIGIBLE"
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     RATE_LIMITED = "RATE_LIMITED"
     AUTHENTICATION_UNAVAILABLE = "AUTHENTICATION_UNAVAILABLE"
@@ -90,6 +94,20 @@ class AuditTargetType(StrEnum):
 
 
 def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason | None) -> bool:
+    if action == AuditAction.POLICY_RESOLVE:
+        return (
+            (outcome == AuditOutcome.SUCCESS and reason is None)
+            or (
+                outcome == AuditOutcome.DENIED
+                and reason
+                in {
+                    AuditReason.NO_APPLICABLE_POLICY,
+                    AuditReason.POLICY_CONFLICT,
+                    AuditReason.DEBT_NOT_ELIGIBLE,
+                }
+            )
+            or (outcome == AuditOutcome.FAILURE and reason == AuditReason.PERSISTENCE_FAILURE)
+        )
     consumer_actions = {
         AuditAction.CONSUMER_ACCESS_REQUEST,
         AuditAction.CONSUMER_VERIFICATION_CONFIRM,
