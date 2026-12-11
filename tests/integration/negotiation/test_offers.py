@@ -89,3 +89,27 @@ def test_default_gate_blocks_initial_without_financial_records(world):
             actor, GenerateInitialCommand(session.id, 1, uuid4())
         )
     assert not OfferRevision.objects.exists()
+
+
+def test_no_feasible_initial_replay_audited_without_new_events(world):
+    from decimal import Decimal
+
+    from modules.audit.infrastructure.django.models import AuditEvent
+    from modules.negotiation.infrastructure.django.models import NegotiationEvent
+
+    tenant, _, customer, *_ = world
+    row = debt(tenant, customer, outstanding_amount=Decimal("0.01"))
+    published_policy(row, discount_initial_pct=Decimal("99.99"), discount_max_pct=Decimal("99.99"))
+    actor = context(tenant, customer)
+    session = StartNegotiation(DjangoSessionRepository()).execute(actor, row.id, uuid4()).session
+    use_case = GenerateInitialOffer(DjangoOfferRepository(TestAgreementLookup()))
+    command = GenerateInitialCommand(session.id, 1, uuid4())
+    assert use_case.execute(actor, command)["reason"] == "NO_FEASIBLE_OFFER"
+    count = NegotiationEvent.objects.count()
+    assert use_case.execute(actor, command)["replayed"]
+    assert NegotiationEvent.objects.count() == count
+    assert (
+        AuditEvent.objects.filter(action="negotiation.offer.generate", target_id=session.id).count()
+        == 2
+    )
+    assert not OfferRevision.objects.exists()

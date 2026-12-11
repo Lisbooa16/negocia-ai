@@ -111,7 +111,17 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
             reason, resolution = self.check(authenticated, debt, row, now)
             row = Session.objects.select_for_update().get(id=row.id)
             secret = settings.NEGOTIATION_IDEMPOTENCY_HMAC_KEY
-            if not isinstance(secret, str) or len(secret) < 32:
+            if (
+                not isinstance(secret, str)
+                or len(secret) < 32
+                or secret
+                in (
+                    settings.SECRET_KEY,
+                    settings.CONSUMER_RATE_HMAC_KEY,
+                    settings.LOGIN_RATE_HMAC_KEY,
+                    settings.CUSTOMER_CPF_HMAC_KEY,
+                )
+            ):
                 raise NegotiationError("idempotency_unavailable", 503)
             canonical = f"{row.id}:{command.expected_session_version}:{command.expected_offer_revision}:{command.budget.monthly:.2f}:{command.budget.down_payment:.2f}:{command.first_payment_date}"
             intent = hmac_new(secret.encode(), canonical.encode(), "sha256").hexdigest()
@@ -201,6 +211,9 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
                     original.context.debt_id != row.debt_id
                     or original.context.tenant_id != row.tenant_id
                     or original.context.balance_version != revision.balance_version
+                    or original.context.as_of != revision.as_of
+                    or original.context.business_date != revision.business_date
+                    or original.selected.policy.id != revision.policy_id
                     or original.selected.policy_version.id != revision.policy_version_id
                     or plan.mode != option.mode
                     or plan.exact_total.amount != option.exact_total
@@ -209,6 +222,18 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
                 )
             ):
                 raise NegotiationError("offer_state_unavailable", 503)
+            if (
+                status == "CURRENT"
+                and resolution
+                and resolution.selected
+                and resolution.context
+                and (
+                    resolution.selected.policy_version != original.selected.policy_version
+                    or resolution.context.due_date != original.context.due_date
+                    or resolution.context.outstanding_amount != original.context.outstanding_amount
+                )
+            ):
+                status = "STALE"
             if (
                 financial.schedule.items[0].due_date
                 < now.astimezone(ZoneInfo("America/Sao_Paulo")).date()
@@ -348,6 +373,7 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
             prior = self.command(authenticated, debt.id, "INITIAL", command.key, intent)
             if prior:
                 if prior.revision_id is None:
+                    consumer_event("negotiation.offer.generate", authenticated.principal, row.id)
                     return {"reason": "NO_FEASIBLE_OFFER", "replayed": True}
                 revision = OfferRevision.objects.get(id=prior.revision_id, session_id=row.id)
                 result = self.present(row, revision, now, reason, resolution, True)
