@@ -1357,3 +1357,14 @@ um root antigo com uma publica??o ou altera??o de enabled concorrente sob
 READ COMMITTED. Essas leituras tamb?m serializam opera??es do mesmo tenant;
 a valida??o de integridade permanece ativa. SQL privilegiado fora desse protocolo
 n?o recebe essa garantia. Ver o acompanhamento P2 no ADR-017.
+
+### Limites de pagamento (NEG-30)
+
+`version.terms.payment_limits` valida condições já calculadas por meio de
+`PaymentTerms`, com modalidades explícitas CASH/INSTALLMENTS, entrada adicional,
+parcelas individuais e soma exata em centavos. Percentuais usam comparação inteira
+sobre o total negociado. Prazos do primeiro pagamento e duração da oferta têm
+avaliações independentes, sem relógio global. Decisões tipadas não autorizam ofertas.
+Campos persistidos e contratos HTTP permanecem compatíveis; sem novas migrations.
+Consulte [ADR-019, contratos e exemplos](docs/adr/ADR-019-payment-limits.md) e
+[entrega NEG-30](docs/NEG-30-entrega.md).

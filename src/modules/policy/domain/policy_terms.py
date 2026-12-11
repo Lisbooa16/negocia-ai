@@ -7,7 +7,7 @@ from modules.shared.domain.decimals import exact_amount
 from .discount_limits import DiscountLimits
 from .discount_limits import percentage as exact_percentage
 from .exceptions import InvalidPolicyError
-from .validation import integer
+from .payment_limits import PaymentLimits
 
 
 def amount(value: Decimal, *, percentage: bool = False) -> Decimal:
@@ -37,15 +37,9 @@ class PolicyTerms:
         object.__setattr__(self, "discount_min_pct", limits.minimum_pct)
         object.__setattr__(self, "discount_initial_pct", limits.initial_pct)
         object.__setattr__(self, "discount_max_pct", limits.maximum_pct)
-        object.__setattr__(
-            self, "min_down_payment_pct", exact_percentage(self.min_down_payment_pct)
-        )
-        object.__setattr__(self, "min_installment_amount", amount(self.min_installment_amount))
-        integer(self.max_installments, 1, 24)
-        integer(self.first_payment_max_days, 0, 365)
-        integer(self.offer_expiry_hours, 1, 168)
-        if self.max_installments == 1 and self.min_down_payment_pct != 0:
-            raise InvalidPolicyError("Single payment cannot require down payment")
+        payments = self.payment_limits
+        object.__setattr__(self, "min_down_payment_pct", payments.min_down_payment_pct)
+        object.__setattr__(self, "min_installment_amount", payments.min_installment_amount)
         if not isinstance(self.currency, Currency):
             raise InvalidPolicyError("BRL currency required")
 
@@ -53,4 +47,14 @@ class PolicyTerms:
     def discount_limits(self) -> DiscountLimits:
         return DiscountLimits(
             self.discount_min_pct, self.discount_initial_pct, self.discount_max_pct
+        )
+
+    @property
+    def payment_limits(self) -> PaymentLimits:
+        return PaymentLimits(
+            self.max_installments,
+            self.min_installment_amount,
+            self.min_down_payment_pct,
+            self.first_payment_max_days,
+            self.offer_expiry_hours,
         )
