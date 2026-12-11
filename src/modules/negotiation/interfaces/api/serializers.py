@@ -39,6 +39,10 @@ class CounterRequest(InitialRequest):
     )
 
 
+class RefreshRequest(InitialRequest):
+    expected_offer_revision = serializers.UUIDField()
+
+
 class HandoffResponse(serializers.Serializer):
     requested = serializers.BooleanField()
     replayed = serializers.BooleanField()

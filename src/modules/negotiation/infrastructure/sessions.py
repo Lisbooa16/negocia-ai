@@ -62,7 +62,7 @@ class DjangoSessionRepository:
             yield authenticated, debt
 
     @staticmethod
-    def event(row, context, kind, now, before=None):
+    def event(row, context, kind, now, before=None, revision_id=None, reason=None):
         row.event_seq += 1
         NegotiationEvent.objects.create(
             tenant_id=row.tenant_id,
@@ -76,6 +76,8 @@ class DjangoSessionRepository:
             correlation_id=correlation_id(),
             state_before=before,
             state_after=row.status,
+            revision_id=revision_id,
+            reason=reason,
         )
         row.save(update_fields=["event_seq"])
 

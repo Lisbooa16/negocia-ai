@@ -10,8 +10,12 @@ from modules.negotiation.application.eligibility import EligibilityReason
 from modules.negotiation.domain.counteroffers import counteroffer
 from modules.negotiation.domain.offers import initial_alternatives
 from modules.negotiation.domain.session import OPERATING, EventType, NegotiationError, SessionStatus
+from modules.negotiation.infrastructure.django.models import (
+    NegotiationEvent,
+    OfferOption,
+    OfferRevision,
+)
 from modules.negotiation.infrastructure.django.models import NegotiationSession as Session
-from modules.negotiation.infrastructure.django.models import OfferOption, OfferRevision
 from modules.negotiation.infrastructure.eligibility import DjangoEligibilityRepository
 from modules.negotiation.infrastructure.sessions import entity
 from modules.negotiation.infrastructure.snapshots import dump, load
@@ -19,6 +23,87 @@ from modules.policy.infrastructure.django.models import NegotiationPolicyVersion
 
 
 class DjangoOfferRepository(DjangoEligibilityRepository):
+    def check_option(self, context, session_id, option_id, expected, revision_id):
+        with self.authorized(context, session_id=session_id) as (authenticated, debt):
+            now = self.clock()
+            row = Session.objects.get(id=session_id)
+            reason, resolution = self.check(authenticated, debt, row, now)
+            row = Session.objects.select_for_update().get(id=row.id)
+            option = OfferOption.objects.filter(
+                id=option_id, session_id=row.id, revision_id=revision_id
+            ).first()
+            status = "NOT_FOUND"
+            if option:
+                revision = OfferRevision.objects.get(id=revision_id, session_id=row.id)
+                status = self.present(row, revision, now, reason, resolution)["status"]
+                if status == "CURRENT" and row.version != expected:
+                    status = "STALE"
+                if status == "CURRENT" and reason is not EligibilityReason.ELIGIBLE:
+                    status = "NOT_ELIGIBLE"
+            consumer_event("negotiation.offer.read", authenticated.principal, row.id)
+            return status
+
+    def refresh(self, context, command):
+        with self.authorized(context, session_id=command.session_id) as (authenticated, debt):
+            now = self.clock()
+            row = Session.objects.get(id=command.session_id)
+            reason, resolution = self.check(authenticated, debt, row, now)
+            row = Session.objects.select_for_update().get(id=row.id)
+            intent = sha256(
+                f"{row.id}:{command.expected_session_version}:{command.expected_offer_revision}:{command.first_payment_date}".encode()
+            ).hexdigest()
+            prior = self.command(authenticated, debt.id, "REFRESH", command.key, intent)
+            if prior:
+                if prior.revision_id is None:
+                    result = {"reason": "NO_FEASIBLE_OFFER", "replayed": True}
+                else:
+                    revision = OfferRevision.objects.get(id=prior.revision_id, session_id=row.id)
+                    result = self.present(row, revision, now, reason, resolution, True)
+            else:
+                if (
+                    row.version != command.expected_session_version
+                    or row.current_revision_id != command.expected_offer_revision
+                ):
+                    raise NegotiationError("version_conflict")
+                if reason is not EligibilityReason.ELIGIBLE:
+                    raise NegotiationError(
+                        reason.value.lower(),
+                        503 if reason is EligibilityReason.AGREEMENT_CHECK_UNAVAILABLE else 409,
+                    )
+                previous = OfferRevision.objects.get(id=row.current_revision_id, session_id=row.id)
+                effective = self.present(row, previous, now, reason, resolution)["status"]
+                if effective == "CURRENT":
+                    raise NegotiationError("refresh_not_required")
+                if (
+                    effective == "EXPIRED"
+                    and not NegotiationEvent.objects.filter(
+                        session_id=row.id, revision_id=previous.id, kind=EventType.OFFER_EXPIRED
+                    ).exists()
+                ):
+                    self.event(
+                        row,
+                        authenticated,
+                        EventType.OFFER_EXPIRED,
+                        now,
+                        row.status,
+                        revision_id=previous.id,
+                    )
+                alternatives = initial_alternatives(resolution, command.first_payment_date)
+                revision = None
+                if alternatives.options:
+                    revision = self.persist_revision(
+                        authenticated, debt, row, now, resolution, alternatives.options, "INITIAL"
+                    )
+                    result = self.present(row, revision, now, reason, resolution)
+                else:
+                    self.event(row, authenticated, EventType.NO_FEASIBLE_OPTION, now, row.status)
+                    result = {"reason": "NO_FEASIBLE_OFFER", "replayed": False}
+                self.save_command(
+                    row, "REFRESH", command.key, intent, now, revision.id if revision else None
+                )
+            consumer_event("negotiation.offer.generate", authenticated.principal, row.id)
+            return result
+
     def counter(self, context, command):
         with self.authorized(context, session_id=command.session_id) as (authenticated, debt):
             now = self.clock()
@@ -228,7 +313,14 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
                 snapshot=dump(financial),
             )
         if row.current_revision_id:
-            self.event(row, authenticated, EventType.OFFER_SUPERSEDED, now, row.status)
+            self.event(
+                row,
+                authenticated,
+                EventType.OFFER_SUPERSEDED,
+                now,
+                row.status,
+                revision_id=row.current_revision_id,
+            )
         row.current_revision_id = revision.id
         row.save(update_fields=["current_revision_id"])
         target = SessionStatus.OFFER_GENERATED if source == "INITIAL" else SessionStatus.NEGOTIATING

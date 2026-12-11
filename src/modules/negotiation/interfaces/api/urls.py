@@ -8,10 +8,12 @@ from .views import (
     EligibilityView,
     HandoffView,
     InitialOfferView,
+    RefreshOfferView,
     StartView,
 )
 
 urlpatterns = [
+    path("negotiations/<uuid:session_id>/offers/refresh/", RefreshOfferView.as_view()),
     path("negotiations/<uuid:session_id>/offers/counter/", CounterOfferView.as_view()),
     path("negotiations/<uuid:session_id>/handoff/", HandoffView.as_view()),
     path("negotiations/<uuid:session_id>/offers/initial/", InitialOfferView.as_view()),

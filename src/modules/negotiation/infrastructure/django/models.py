@@ -60,6 +60,8 @@ class NegotiationEvent(models.Model):
     correlation_id = models.UUIDField()
     state_before = models.CharField(max_length=24, null=True)
     state_after = models.CharField(max_length=24)
+    revision_id = models.UUIDField(null=True)
+    reason = models.CharField(max_length=40, null=True)
 
     class Meta:
         constraints: ClassVar = [
@@ -96,7 +98,9 @@ class NegotiationCommand(models.Model):
                 name="neg_command_key_unique",
             ),
             models.CheckConstraint(
-                condition=Q(operation__in=["START", "CLOSE", "INITIAL", "COUNTER", "HANDOFF"]),
+                condition=Q(
+                    operation__in=["START", "CLOSE", "INITIAL", "COUNTER", "HANDOFF", "REFRESH"]
+                ),
                 name="neg_command_operation",
             ),
         ]

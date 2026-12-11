@@ -25,6 +25,7 @@ from .serializers import (
     HandoffResponse,
     InitialRequest,
     OfferResponse,
+    RefreshRequest,
     SessionResponse,
 )
 
@@ -292,4 +293,43 @@ class HandoffView(NegotiationView):
             RequestHandoff(DjangoOfferRepository()).execute(
                 context, session_id, request.data["expected_session_version"], self.key(request)
             )
+        )
+
+
+class RefreshOfferView(NegotiationView):
+    audit_action = "negotiation.offer.generate"
+
+    @extend_schema(
+        request=RefreshRequest,
+        responses={200: OfferResponse, **ERRORS, 409: ERRORS[400]},
+        parameters=[KEY_HEADER, *HEADERS],
+    )
+    def post(self, request, session_id):
+        from modules.negotiation.application.offer_lifecycle import (
+            RefreshOffer,
+            RefreshOfferCommand,
+        )
+        from modules.negotiation.infrastructure.offers import DjangoOfferRepository
+
+        context = self.context(request)
+        self.empty_query(request)
+        if (
+            set(request.data)
+            - {"expected_session_version", "expected_offer_revision", "first_payment_date"}
+            or type(request.data.get("expected_session_version")) is not int
+        ):
+            raise NegotiationError("invalid_request", 400)
+        serializer = RefreshRequest(data=request.data)
+        if not serializer.is_valid():
+            raise NegotiationError("invalid_request", 400)
+        data = serializer.validated_data
+        command = RefreshOfferCommand(
+            session_id,
+            data["expected_session_version"],
+            data["expected_offer_revision"],
+            self.key(request),
+            data.get("first_payment_date"),
+        )
+        return Response(
+            OfferResponse(RefreshOffer(DjangoOfferRepository()).execute(context, command)).data
         )
