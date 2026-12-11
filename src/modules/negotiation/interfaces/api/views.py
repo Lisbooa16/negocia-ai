@@ -1,0 +1,115 @@
+from dataclasses import asdict
+from uuid import UUID
+
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework.response import Response
+
+from modules.consumer_access.domain.entities import ConsumerAccessError
+from modules.consumer_access.interfaces.api.authentication import (
+    ConsumerPermission,
+    ConsumerSessionAuthentication,
+)
+from modules.consumer_access.interfaces.api.views import ERRORS, HEADERS, ConsumerView
+from modules.negotiation.application.sessions import (
+    CloseNegotiation,
+    GetNegotiation,
+    StartNegotiation,
+)
+from modules.negotiation.domain.session import NegotiationError
+from modules.negotiation.infrastructure.sessions import DjangoSessionRepository
+
+from .serializers import CloseRequest, SessionResponse
+
+KEY_HEADER = OpenApiParameter("Idempotency-Key", UUID, OpenApiParameter.HEADER, required=True)
+
+
+def response(result):
+    data = asdict(result.session)
+    data.update(expired=result.expired, replayed=result.replayed)
+    return SessionResponse(data).data
+
+
+class NegotiationView(ConsumerView):
+    authentication_classes = (ConsumerSessionAuthentication,)
+    permission_classes = (ConsumerPermission,)
+    audit_action = "negotiation.read"
+
+    def handle_exception(self, exc):
+        if isinstance(exc, NegotiationError):
+            exc = ConsumerAccessError(exc.code, exc.status)
+        return super().handle_exception(exc)
+
+    @staticmethod
+    def key(request):
+        value = request.headers.get("Idempotency-Key", "")
+        if len(value) != 36:
+            raise NegotiationError("invalid_idempotency_key", 400)
+        try:
+            return UUID(value)
+        except ValueError:
+            raise NegotiationError("invalid_idempotency_key", 400) from None
+
+    @staticmethod
+    def empty_query(request):
+        if request.query_params:
+            raise NegotiationError("invalid_query", 400)
+
+
+class StartView(NegotiationView):
+    audit_action = "negotiation.start"
+
+    @extend_schema(
+        request=None,
+        responses={200: SessionResponse, **ERRORS, 409: ERRORS[400]},
+        parameters=[KEY_HEADER, *HEADERS],
+    )
+    def post(self, request, debt_id):
+        context = self.context(request)
+        self.empty_query(request)
+        if request.data != {}:
+            raise NegotiationError("invalid_request", 400)
+        return Response(
+            response(
+                StartNegotiation(DjangoSessionRepository()).execute(
+                    context, debt_id, self.key(request)
+                )
+            )
+        )
+
+
+class DetailView(NegotiationView):
+    @extend_schema(responses={200: SessionResponse, **ERRORS}, parameters=HEADERS[1:])
+    def get(self, request, session_id):
+        context = self.context(request)
+        self.empty_query(request)
+        return Response(
+            response(GetNegotiation(DjangoSessionRepository()).execute(context, session_id))
+        )
+
+
+class CloseView(NegotiationView):
+    audit_action = "negotiation.close"
+
+    @extend_schema(
+        request=CloseRequest,
+        responses={200: SessionResponse, **ERRORS, 409: ERRORS[400]},
+        parameters=[KEY_HEADER, *HEADERS],
+    )
+    def post(self, request, session_id):
+        context = self.context(request)
+        self.empty_query(request)
+        if (
+            set(request.data) != {"expected_session_version"}
+            or type(request.data["expected_session_version"]) is not int
+        ):
+            raise NegotiationError("invalid_request", 400)
+        serializer = CloseRequest(data=request.data)
+        if not serializer.is_valid():
+            raise NegotiationError("invalid_request", 400)
+        result = CloseNegotiation(DjangoSessionRepository()).execute(
+            context,
+            session_id,
+            serializer.validated_data["expected_session_version"],
+            self.key(request),
+        )
+        return Response(response(result))

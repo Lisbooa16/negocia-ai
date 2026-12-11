@@ -16,6 +16,10 @@ class AuditActorKind(StrEnum):
 
 
 class AuditAction(StrEnum):
+    NEGOTIATION_START = "negotiation.start"
+    NEGOTIATION_READ = "negotiation.read"
+    NEGOTIATION_CLOSE = "negotiation.close"
+    NEGOTIATION_EXPIRE = "negotiation.expire"
     POLICY_RESOLVE = "policy.resolve"
     POLICY_VERSION_CREATE = "policy.version.create"
     POLICY_VERSION_PUBLISH = "policy.version.publish"
@@ -77,6 +81,7 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    NEGOTIATION = "NEGOTIATION"
     POLICY_VERSION = "POLICY_VERSION"
     POLICY = "POLICY"
     CONSUMER_VERIFICATION = "CONSUMER_VERIFICATION"
@@ -109,6 +114,10 @@ def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason
             or (outcome == AuditOutcome.FAILURE and reason == AuditReason.PERSISTENCE_FAILURE)
         )
     consumer_actions = {
+        AuditAction.NEGOTIATION_START,
+        AuditAction.NEGOTIATION_READ,
+        AuditAction.NEGOTIATION_CLOSE,
+        AuditAction.NEGOTIATION_EXPIRE,
         AuditAction.CONSUMER_ACCESS_REQUEST,
         AuditAction.CONSUMER_VERIFICATION_CONFIRM,
         AuditAction.CONSUMER_VERIFICATION_REVOKE,
