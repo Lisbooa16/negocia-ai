@@ -37,3 +37,55 @@ def test_initial_persists_and_replay_new_credential(world):
     assert replay["replayed"] is True
     assert replay["id"] == result["id"]
     assert GetCurrentOffer(repo).execute(renewed, session.id)["options"] == result["options"]
+
+
+def test_counter_supersedes_without_mutating_original(world, settings):
+    from decimal import Decimal
+    from uuid import UUID
+
+    from modules.negotiation.application.counteroffers import (
+        GenerateCounterCommand,
+        GenerateCounterOffer,
+    )
+    from modules.negotiation.domain.counteroffers import CounterBudget
+
+    settings.NEGOTIATION_IDEMPOTENCY_HMAC_KEY = "synthetic-neg6-idempotency-key-000001"
+    tenant, _, customer, *_ = world
+    row = debt(tenant, customer)
+    published_policy(row)
+    actor = context(tenant, customer)
+    session = StartNegotiation(DjangoSessionRepository()).execute(actor, row.id, uuid4()).session
+    repo = DjangoOfferRepository(TestAgreementLookup())
+    initial_command = GenerateInitialCommand(session.id, 1, uuid4())
+    initial = GenerateInitialOffer(repo).execute(actor, initial_command)
+    original = list(OfferOption.objects.values())
+    command = GenerateCounterCommand(
+        session.id,
+        initial["session_version"],
+        UUID(initial["id"]),
+        uuid4(),
+        CounterBudget(Decimal("60"), Decimal("0")),
+    )
+    counter = GenerateCounterOffer(repo).execute(actor, command)
+    assert counter["source"] == "COUNTER"
+    assert counter["session_version"] == initial["session_version"] + 1
+    assert len(counter["options"][0]["payments"]) == 2
+    assert list(OfferOption.objects.filter(revision_id=initial["id"]).values()) == original
+    assert GenerateInitialOffer(repo).execute(actor, initial_command)["status"] == "SUPERSEDED"
+    assert GenerateCounterOffer(repo).execute(actor, command)["replayed"]
+    assert repo.handoff(actor, session.id, counter["session_version"], uuid4())["requested"]
+
+
+def test_default_gate_blocks_initial_without_financial_records(world):
+    from modules.negotiation.domain.session import NegotiationError
+
+    tenant, _, customer, *_ = world
+    row = debt(tenant, customer)
+    published_policy(row)
+    actor = context(tenant, customer)
+    session = StartNegotiation(DjangoSessionRepository()).execute(actor, row.id, uuid4()).session
+    with pytest.raises(NegotiationError, match="agreement_check_unavailable"):
+        GenerateInitialOffer(DjangoOfferRepository()).execute(
+            actor, GenerateInitialCommand(session.id, 1, uuid4())
+        )
+    assert not OfferRevision.objects.exists()

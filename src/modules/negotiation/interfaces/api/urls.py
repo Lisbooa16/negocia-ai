@@ -2,14 +2,18 @@ from django.urls import path
 
 from .views import (
     CloseView,
+    CounterOfferView,
     CurrentOfferView,
     DetailView,
     EligibilityView,
+    HandoffView,
     InitialOfferView,
     StartView,
 )
 
 urlpatterns = [
+    path("negotiations/<uuid:session_id>/offers/counter/", CounterOfferView.as_view()),
+    path("negotiations/<uuid:session_id>/handoff/", HandoffView.as_view()),
     path("negotiations/<uuid:session_id>/offers/initial/", InitialOfferView.as_view()),
     path("negotiations/<uuid:session_id>/offers/current/", CurrentOfferView.as_view()),
     path("negotiations/<uuid:session_id>/eligibility/", EligibilityView.as_view()),

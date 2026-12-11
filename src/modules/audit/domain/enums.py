@@ -16,6 +16,8 @@ class AuditActorKind(StrEnum):
 
 
 class AuditAction(StrEnum):
+    NEGOTIATION_COUNTER = "negotiation.offer.counter"
+    NEGOTIATION_HANDOFF = "negotiation.handoff"
     NEGOTIATION_OFFER_GENERATE = "negotiation.offer.generate"
     NEGOTIATION_OFFER_READ = "negotiation.offer.read"
     NEGOTIATION_ELIGIBILITY = "negotiation.eligibility"
@@ -117,6 +119,8 @@ def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason
             or (outcome == AuditOutcome.FAILURE and reason == AuditReason.PERSISTENCE_FAILURE)
         )
     consumer_actions = {
+        AuditAction.NEGOTIATION_COUNTER,
+        AuditAction.NEGOTIATION_HANDOFF,
         AuditAction.NEGOTIATION_OFFER_GENERATE,
         AuditAction.NEGOTIATION_OFFER_READ,
         AuditAction.NEGOTIATION_ELIGIBILITY,

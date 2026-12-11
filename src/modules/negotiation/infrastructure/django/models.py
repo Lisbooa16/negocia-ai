@@ -96,7 +96,7 @@ class NegotiationCommand(models.Model):
                 name="neg_command_key_unique",
             ),
             models.CheckConstraint(
-                condition=Q(operation__in=["START", "CLOSE", "INITIAL"]),
+                condition=Q(operation__in=["START", "CLOSE", "INITIAL", "COUNTER", "HANDOFF"]),
                 name="neg_command_operation",
             ),
         ]

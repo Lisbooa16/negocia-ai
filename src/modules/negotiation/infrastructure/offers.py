@@ -1,9 +1,13 @@
 from datetime import timedelta
 from hashlib import sha256
+from hmac import new as hmac_new
 from zoneinfo import ZoneInfo
+
+from django.conf import settings
 
 from modules.consumer_access.infrastructure.store import consumer_event
 from modules.negotiation.application.eligibility import EligibilityReason
+from modules.negotiation.domain.counteroffers import counteroffer
 from modules.negotiation.domain.offers import initial_alternatives
 from modules.negotiation.domain.session import OPERATING, EventType, NegotiationError, SessionStatus
 from modules.negotiation.infrastructure.django.models import NegotiationSession as Session
@@ -15,6 +19,67 @@ from modules.policy.infrastructure.django.models import NegotiationPolicyVersion
 
 
 class DjangoOfferRepository(DjangoEligibilityRepository):
+    def counter(self, context, command):
+        with self.authorized(context, session_id=command.session_id) as (authenticated, debt):
+            now = self.clock()
+            row = Session.objects.get(id=command.session_id)
+            reason, resolution = self.check(authenticated, debt, row, now)
+            row = Session.objects.select_for_update().get(id=row.id)
+            secret = settings.NEGOTIATION_IDEMPOTENCY_HMAC_KEY
+            if not isinstance(secret, str) or len(secret) < 32:
+                raise NegotiationError("idempotency_unavailable", 503)
+            canonical = f"{row.id}:{command.expected_session_version}:{command.expected_offer_revision}:{command.budget.monthly:.2f}:{command.budget.down_payment:.2f}:{command.first_payment_date}"
+            intent = hmac_new(secret.encode(), canonical.encode(), "sha256").hexdigest()
+            prior = self.command(authenticated, debt.id, "COUNTER", command.key, intent)
+            if prior:
+                if prior.revision_id is None:
+                    result = {"reason": "NO_FEASIBLE_COUNTEROFFER", "replayed": True}
+                else:
+                    revision = OfferRevision.objects.get(id=prior.revision_id, session_id=row.id)
+                    result = self.present(row, revision, now, reason, resolution, True)
+            else:
+                if (
+                    row.version != command.expected_session_version
+                    or row.current_revision_id != command.expected_offer_revision
+                ):
+                    raise NegotiationError("version_conflict")
+                if reason is not EligibilityReason.ELIGIBLE:
+                    raise NegotiationError(
+                        reason.value.lower(),
+                        503 if reason is EligibilityReason.AGREEMENT_CHECK_UNAVAILABLE else 409,
+                    )
+                search = counteroffer(resolution, command.budget, command.first_payment_date)
+                revision = None
+                if search.option is None:
+                    self.event(row, authenticated, EventType.NO_FEASIBLE_OPTION, now, row.status)
+                    result = {"reason": "NO_FEASIBLE_COUNTEROFFER", "replayed": False}
+                else:
+                    revision = self.persist_revision(
+                        authenticated, debt, row, now, resolution, (search.option,), "COUNTER"
+                    )
+                    result = self.present(row, revision, now, reason, resolution)
+                self.save_command(
+                    row, "COUNTER", command.key, intent, now, revision.id if revision else None
+                )
+            consumer_event("negotiation.offer.counter", authenticated.principal, row.id)
+            return result
+
+    def handoff(self, context, session_id, expected, key):
+        with self.authorized(context, session_id=session_id) as (authenticated, debt):
+            row = Session.objects.select_for_update().get(id=session_id)
+            now = self.clock()
+            intent = sha256(f"{row.id}:{expected}".encode()).hexdigest()
+            prior = self.command(authenticated, debt.id, "HANDOFF", key, intent)
+            if not prior:
+                if type(expected) is not int or row.version != expected:
+                    raise NegotiationError("version_conflict")
+                if row.status not in OPERATING or entity(row).expired(now):
+                    raise NegotiationError("session_terminal")
+                self.event(row, authenticated, EventType.HANDOFF_REQUESTED, now, row.status)
+                self.save_command(row, "HANDOFF", key, intent, now)
+            consumer_event("negotiation.handoff", authenticated.principal, row.id)
+            return {"requested": True, "replayed": prior is not None}
+
     def status(self, row, revision, now, reason, resolution):
         if revision.id != row.current_revision_id:
             return "SUPERSEDED"

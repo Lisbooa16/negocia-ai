@@ -20,7 +20,9 @@ from modules.negotiation.infrastructure.sessions import DjangoSessionRepository
 
 from .serializers import (
     CloseRequest,
+    CounterRequest,
     EligibilityResponse,
+    HandoffResponse,
     InitialRequest,
     OfferResponse,
     SessionResponse,
@@ -198,4 +200,82 @@ class CurrentOfferView(NegotiationView):
             OfferResponse(
                 GetCurrentOffer(DjangoOfferRepository()).execute(context, session_id)
             ).data
+        )
+
+
+class CounterOfferView(NegotiationView):
+    audit_action = "negotiation.offer.counter"
+
+    @extend_schema(
+        request=CounterRequest,
+        responses={200: OfferResponse, **ERRORS, 409: ERRORS[400]},
+        parameters=[KEY_HEADER, *HEADERS],
+    )
+    def post(self, request, session_id):
+        from decimal import Decimal
+
+        from modules.negotiation.application.counteroffers import (
+            GenerateCounterCommand,
+            GenerateCounterOffer,
+        )
+        from modules.negotiation.domain.counteroffers import CounterBudget
+        from modules.negotiation.infrastructure.offers import DjangoOfferRepository
+
+        from .serializers import CounterRequest
+
+        context = self.context(request)
+        self.empty_query(request)
+        allowed = {
+            "expected_session_version",
+            "expected_offer_revision",
+            "monthly_budget",
+            "down_payment_budget",
+            "first_payment_date",
+        }
+        if (
+            set(request.data) - allowed
+            or type(request.data.get("expected_session_version")) is not int
+        ):
+            raise NegotiationError("invalid_request", 400)
+        serializer = CounterRequest(data=request.data)
+        if not serializer.is_valid():
+            raise NegotiationError("invalid_request", 400)
+        data = serializer.validated_data
+        command = GenerateCounterCommand(
+            session_id,
+            data["expected_session_version"],
+            data["expected_offer_revision"],
+            self.key(request),
+            CounterBudget(Decimal(data["monthly_budget"]), Decimal(data["down_payment_budget"])),
+            data.get("first_payment_date"),
+        )
+        return Response(
+            OfferResponse(
+                GenerateCounterOffer(DjangoOfferRepository()).execute(context, command)
+            ).data
+        )
+
+
+class HandoffView(NegotiationView):
+    audit_action = "negotiation.handoff"
+
+    @extend_schema(
+        request=CloseRequest,
+        responses={200: HandoffResponse, **ERRORS, 409: ERRORS[400]},
+        parameters=[KEY_HEADER, *HEADERS],
+    )
+    def post(self, request, session_id):
+        from modules.negotiation.infrastructure.offers import DjangoOfferRepository
+
+        context = self.context(request)
+        self.empty_query(request)
+        if (
+            set(request.data) != {"expected_session_version"}
+            or type(request.data["expected_session_version"]) is not int
+        ):
+            raise NegotiationError("invalid_request", 400)
+        return Response(
+            DjangoOfferRepository().handoff(
+                context, session_id, request.data["expected_session_version"], self.key(request)
+            )
         )

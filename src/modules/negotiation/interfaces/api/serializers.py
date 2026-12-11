@@ -29,6 +29,21 @@ class InitialRequest(CloseRequest):
     first_payment_date = serializers.DateField(required=False)
 
 
+class CounterRequest(InitialRequest):
+    expected_offer_revision = serializers.UUIDField()
+    monthly_budget = serializers.RegexField(
+        r"\A(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?\Z", max_length=19, trim_whitespace=False
+    )
+    down_payment_budget = serializers.RegexField(
+        r"\A(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?\Z", max_length=19, trim_whitespace=False
+    )
+
+
+class HandoffResponse(serializers.Serializer):
+    requested = serializers.BooleanField()
+    replayed = serializers.BooleanField()
+
+
 class PaymentResponse(serializers.Serializer):
     kind = serializers.CharField()
     index = serializers.IntegerField(allow_null=True)
