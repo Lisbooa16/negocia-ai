@@ -1341,6 +1341,12 @@ reverter o cat?logo de auditoria com eventos novos nem apagar hist?rico para iss
 NEG-29/30 reutilizar?o limites; NEG-31/32 cuidar?o da sele??o e preced?ncia. Ofertas
 futuras devem referenciar a vers?o utilizada. N?o h? c?lculos financeiros aqui.
 
+Limites de desconto: `version.terms.discount_limits` fornece limites inclusivos,
+o desconto inicial do snapshot e decisões tipadas via `evaluate(Decimal("35"))`.
+Não há ajuste automático de percentuais. Aceitação isolada não autoriza oferta.
+Consulte [ADR-018](docs/adr/ADR-018-discount-limits.md) e
+[entrega NEG-29](docs/NEG-29-entrega.md).
+
 Detalhes: [ADR-017](docs/adr/ADR-017-policy-versioning-and-publication.md) e
 [relat?rio de entrega](docs/NEG-28-entrega.md).
 
