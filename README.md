@@ -1416,3 +1416,7 @@ nas primeiras parcelas. Ver [NEG-35](docs/NEG-35-entrega.md).
 PaymentScheduler.generate(plan, first_payment_date) retorna calendário mensal com
 âncora original e NO_ADJUSTMENT; data comercial deriva da resolução. Ver
 [ADR-023](docs/adr/ADR-023-payment-schedule.md) e [NEG-36](docs/NEG-36-entrega.md).
+
+PricingValidator.validate(resolution, discount, plan, schedule) recalcula o fluxo
+completo. FinancialAcceptance representa somente aceitação financeira, sem oferta
+ou elegibilidade definitiva. Ver [ADR-024](docs/adr/ADR-024-pricing-composition.md).
