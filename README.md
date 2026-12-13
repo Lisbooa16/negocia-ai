@@ -5,8 +5,13 @@
 Sessões persistentes, elegibilidade, ofertas iniciais, contrapropostas, estados,
 validade/refresh e histórico autenticado usam o Pricing Engine existente. Aplicar
 migrations antes de servir. `NEGOTIATION_TTL_SECONDS` tem padrão 604800 (sete dias).
-Contrapropostas exigem `NEGOTIATION_IDEMPOTENCY_HMAC_KEY` independente, com pelo
-menos 32 caracteres; sem chave, falham com 503. Rotação requer estratégia de replay.
+Contrapropostas usam `NEGOTIATION_IDEMPOTENCY_HMAC_KEYS` (mapa JSON versão → chave)
+e `NEGOTIATION_IDEMPOTENCY_HMAC_ACTIVE_VERSION`. Cada chave independente tem pelo
+menos 32 caracteres. Conservar chaves anteriores para replay; a variável legada
+`NEGOTIATION_IDEMPOTENCY_HMAC_KEY` atende registros antigos. Configuração ausente
+ou chave histórica indisponível falha com 503. Ver [rotação e retenção](docs/NEG-6-revisao-PR25.md).
+A busca financeira roda fora dos locks, entre captura e revalidação transacionais;
+COUNTER exige autocommit no chamador (sem `atomic()` ou `ATOMIC_REQUESTS`).
 
 Rotas de consumidor sob `/api/v1/consumer/`: `debts/{id}/negotiations/`,
 `negotiations/{id}/`, `eligibility/`, `offers/initial/`, `offers/counter/`,

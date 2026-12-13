@@ -20,7 +20,16 @@ Staff(User, Membership) → Debt/snapshot → política/versões → Negotiation
 decisões/revisões/opções/eventos/comandos → Audit. Não se misturam os ramos de
 identidade. Tenant serializa escritores compatíveis, inclusive publicação e saldo;
 IDs equivalentes em ordem determinística. Nenhuma rede sob locks de negócio.
-O custo de busca sob Tenant deve ser medido antes de escalar.
+COUNTER usa duas transações independentes nessa ordem: captura de resolução
+imutável e revalidação/commit, com cálculo puro entre elas. Requer autocommit no
+chamador; rejeita transação externa com counter_requires_autocommit (503) para não
+manter locks acidentalmente por savepoints. A segunda transação repete autorização,
+elegibilidade e idempotência antes de comparar a resolução integral, exceto as_of.
+Mudança de saldo, política ou data comercial rejeita com version_conflict (409);
+expiração/revogação falha fechada. O snapshot mantém as_of da captura; TTL não é
+renovado pelo tempo gasto calculando. Evento, projeção, revisão, comando e auditoria
+persistem atomicamente. Writers de saldo/publicação/acordo devem manter Tenant-first.
+O lookup de acordos continua local; adaptador futuro não deve fazer rede sob locks.
 
 PolicyResolver e núcleo SQL de candidatos são compartilhados; fronteiras de
 autorização e auditoria permanecem distintas. Gate ActiveAgreementLookup local
@@ -39,7 +48,14 @@ consolidados para produzir o vencedor. Não usa dados sensíveis ou IA.
 
 Idempotência persistente escopa tenant/customer/debt/operação/chave e intenção
 tipada incluindo sessão/versões. Orçamentos são protegidos por HMAC independente;
-não se armazena valor bruto. Rotação de chave precisa de migração operacional.
+não se armazena valor bruto. Chaves são versionadas em mapa configurado, com uma
+versão ativa para gravação; cada comando guarda sua versão. null identifica o
+algoritmo/chave legados sem reescrever o histórico append-only. Replay usa somente
+a chave identificada pelo registro, com comparação constante do digest. Chave
+histórica ausente falha 503; não se interpreta como comando novo. Conservar chaves
+por todo o tempo de retenção dos comandos e backups restauráveis. Nesta entrega,
+sem purge autorizado, essa retenção é indefinida. O procedimento operacional está
+no [complemento da PR #25](../NEG-6-revisao-PR25.md).
 Replay reautentica e reporta validade atual, sem reativar oferta ou renovar TTL.
 Eventos comerciais e auditoria obrigatória são atômicos; seq não usa sequência SQL
 global e reverte com rollback. Auditoria de leitura não duplica evento comercial.
@@ -65,3 +81,7 @@ externo. NEG-47/54/55/58/59/60 são integrações futuras.
 
 Relatórios NEG-38..44 documentam comandos, resultados reais e pendências.
 Nenhuma implementação é declarada pronta para produção pública por passar testes.
+
+Atualização em 13/12/2026: validade efetiva única para geração, consulta, check e
+refresh inclui a validação integral de snapshots do Pricing Engine. As correções
+não ampliam gates públicos, estados reservados ou capacidades de acordos.

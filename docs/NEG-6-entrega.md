@@ -103,3 +103,16 @@ ao baseline), sendo 1492 unitários e 1611 integrações. Coleta não é execuç
 Os cenários concorrentes citados como pendentes no registro anterior foram
 acrescentados. Permanecem pendentes cobertura final, matriz de todos os ramos
 novos e validação integral no SHA final. Nenhum merge ou alteração Jira.
+
+## Correções da revisão da PR #25 — 13/12/2026
+
+Implementados cálculo COUNTER fora dos locks com revalidação transacional,
+validade efetiva única de ofertas e versionamento HMAC com replay legado.
+Execução local atual: 3.213 testes aprovados; referência real `71c8cbb` reexecutada
+com 3.166 aprovados. Linhas 97,0918% → 97,1562%; branches 91,0284% → 91,2973%,
+sem regressão. Os percentuais antigos acima são históricos, de outra base.
+Smoke Docker, controles de qualidade e cenários concorrentes locais aprovados.
+Retenção mediana total dos locks no benchmark: 0,735586 → 0,174914 s (−76,22%).
+Resultados, comandos, limites, comparação dos critérios Jira e procedimento de
+rotação estão no [relatório complementar](NEG-6-revisao-PR25.md).
+CI não consultado por instrução da tarefa; gates NEG-25/NEG-46 preservados.
