@@ -129,9 +129,10 @@ class Agreement:
             or type(evidence.reference) is not UUID
             or evidence.facts_confirmed is not True
             or not self.updated_at <= evidence.observed_at <= now
+            or (evidence.rule_version is not None and type(evidence.rule_version) is not UUID)
             or (
                 target in {AgreementStatus.BREACHED, AgreementStatus.CANCELLED}
-                and type(evidence.rule_version) is not UUID
+                and evidence.rule_version is None
             )
         ):
             raise NegotiationError("invalid_evidence")

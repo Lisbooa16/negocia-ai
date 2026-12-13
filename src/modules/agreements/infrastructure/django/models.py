@@ -32,6 +32,9 @@ class Agreement(models.Model):
     updated_at = models.DateTimeField()
 
     class Meta:
+        indexes: ClassVar = [
+            models.Index(fields=["tenant_id", "debt_id", "status"], name="agr_debt_status_idx"),
+        ]
         constraints: ClassVar = [
             models.UniqueConstraint(
                 fields=["tenant_id", "debt_id"],
@@ -149,11 +152,17 @@ class AgreementEvent(models.Model):
     reason = models.CharField(max_length=32)
     actor_reference = models.UUIDField()
     evidence_reference = models.UUIDField(null=True)
+    rule_version = models.UUIDField(null=True)
     correlation_id = models.UUIDField()
     occurred_at = models.DateTimeField()
 
     class Meta:
         constraints: ClassVar = [
+            models.CheckConstraint(
+                condition=~Q(state_after__in=["BREACHED", "CANCELLED"])
+                | Q(rule_version__isnull=False),
+                name="agr_event_rule_version",
+            ),
             models.CheckConstraint(
                 condition=Q(
                     sequence=1,

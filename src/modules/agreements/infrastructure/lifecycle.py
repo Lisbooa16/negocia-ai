@@ -90,6 +90,7 @@ class DjangoAgreementLifecycle:
                     reason=evidence.reason,
                     actor_reference=actor,
                     evidence_reference=evidence.reference,
+                    rule_version=evidence.rule_version,
                     correlation_id=correlation_id(),
                     occurred_at=now,
                 )

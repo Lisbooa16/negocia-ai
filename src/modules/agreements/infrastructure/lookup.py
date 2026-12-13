@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from django.db import DatabaseError, connection, transaction
+from django.db.models import Count, Q
 
 from modules.agreements.domain.lifecycle import BLOCKING, AgreementStatus
 from modules.agreements.infrastructure.django.models import Agreement
@@ -15,16 +16,14 @@ class DjangoActiveAgreementLookup:
             return AgreementState.UNAVAILABLE
         try:
             with transaction.atomic():
-                statuses = list(
-                    Agreement.objects.filter(tenant_id=tenant_id, debt_id=debt_id).values_list(
-                        "status", flat=True
-                    )
+                counts = Agreement.objects.filter(tenant_id=tenant_id, debt_id=debt_id).aggregate(
+                    blocking=Count("id", filter=Q(status__in=BLOCKING)),
+                    invalid=Count(
+                        "id", filter=Q(status__isnull=True) | ~Q(status__in=list(AgreementStatus))
+                    ),
                 )
-            for status in statuses:
-                AgreementStatus(status)
-            count = sum(s in BLOCKING for s in statuses)
-            if count > 1:
+            if counts["invalid"] or counts["blocking"] > 1:
                 return AgreementState.UNAVAILABLE
-            return AgreementState.ACTIVE if count else AgreementState.NONE
-        except (DatabaseError, ValueError):
+            return AgreementState.ACTIVE if counts["blocking"] else AgreementState.NONE
+        except DatabaseError:
             return AgreementState.UNAVAILABLE
