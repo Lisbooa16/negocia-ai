@@ -190,6 +190,9 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
             return {"requested": True, "replayed": prior is not None}
 
     def status(self, row, revision, now, reason, resolution):
+        return self.present(row, revision, now, reason, resolution)["status"]
+
+    def _revision_status(self, row, revision, now, reason, resolution):
         if revision.id != row.current_revision_id:
             return "SUPERSEDED"
         if now >= revision.expires_at or entity(row).expired(now):
@@ -211,7 +214,7 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
 
     def present(self, row, revision, now, reason, resolution, replayed=False):
         options = []
-        status = self.status(row, revision, now, reason, resolution)
+        status = self._revision_status(row, revision, now, reason, resolution)
         for option in OfferOption.objects.filter(
             revision_id=revision.id, session_id=row.id
         ).order_by("mode"):

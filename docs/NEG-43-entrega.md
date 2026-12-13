@@ -31,3 +31,12 @@ cobertura combinada 96,7793% (97% exibido), linhas 97,4606%, branches 93,4697%.
 Pendentes para aceite integral: toda matriz de concorrência, migrações populadas,
 round-trips adversos adicionais e gates finais. Risco: Tenant serializa avaliações;
 fonte de acordos real e operação pública continuam bloqueadas.
+
+## Correção complementar da PR #25
+
+`status()` usa a avaliação completa de `present()`, incluindo integridade do
+snapshot, termos originais, saldo/vencimento e primeira data do calendário.
+`initial()` só reutiliza a geração quando essa validade efetiva é CURRENT;
+current/check_option/refresh seguem a mesma avaliação. Regressões cobrem os quatro
+caminhos com calendário passado e mudanças de saldo, vencimento e termos sem troca
+de identificadores. Ver [evidências atuais](NEG-6-revisao-PR25.md).
