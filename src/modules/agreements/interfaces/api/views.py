@@ -44,7 +44,8 @@ class AcceptView(NegotiationView):
         self.empty_query(request)
         data = request.data
         if (
-            set(data) != set(AcceptRequest().fields)
+            type(data) is not dict
+            or set(data) != set(AcceptRequest().fields)
             or type(data.get("expected_session_version")) is not int
             or type(data.get("terms_schema_version")) is not int
             or data.get("accepted") is not True

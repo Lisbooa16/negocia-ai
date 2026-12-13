@@ -1,9 +1,18 @@
+import json
 from uuid import UUID
 
 import pytest
 from django.conf import settings
 
-from modules.agreements.infrastructure.django.models import Agreement
+from modules.agreements.infrastructure.django.models import (
+    Agreement,
+    AgreementCommand,
+    AgreementEvent,
+    Consent,
+    Installment,
+    OutboxEvent,
+)
+from modules.negotiation.infrastructure.django.models import NegotiationEvent, NegotiationSession
 from tests.integration.agreements.test_formalization import setup
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -128,3 +137,45 @@ def test_api_nonobjects_and_missing_fields(world, consumer_client, body):
         HTTP_IDEMPOTENCY_KEY=str(cmd.idempotency_key),
     )
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize("body", [None, [{"accepted": True}], [], "true", 42, 1.5, True, False])
+def test_accept_rejects_raw_nonobject_json_without_effects(world, consumer_client, body):
+    _, actor, cmd, *_ = setup(world)
+    consumer_client.cookies[settings.CONSUMER_COOKIE_NAME] = actor.credential
+    session = NegotiationSession.objects.values().get()
+    events = list(NegotiationEvent.objects.order_by("seq").values())
+    response = consumer_client.post(
+        f"/api/v1/consumer/negotiations/{cmd.session_id}/accept/",
+        data=json.dumps(body),
+        content_type="application/json",
+        HTTP_IDEMPOTENCY_KEY=str(cmd.idempotency_key),
+    )
+    assert response.status_code == 400 and response.json() == {"code": "invalid_request"}
+    assert "no-store" in response["Cache-Control"]
+    for model in (Agreement, Consent, Installment, AgreementEvent, AgreementCommand, OutboxEvent):
+        assert not model.objects.exists()
+    assert NegotiationSession.objects.values().get() == session
+    assert list(NegotiationEvent.objects.order_by("seq").values()) == events
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"offer_option_id": "not-a-uuid"},
+        {"offer_revision_id": "not-a-uuid"},
+        {"terms_hash": "broken"},
+        {"expected_session_version": 0},
+        {"terms_schema_version": 2},
+    ],
+)
+def test_accept_rejects_invalid_object_fields(world, consumer_client, change):
+    _, actor, cmd, *_ = setup(world)
+    consumer_client.cookies[settings.CONSUMER_COOKIE_NAME] = actor.credential
+    response = consumer_client.post(
+        f"/api/v1/consumer/negotiations/{cmd.session_id}/accept/",
+        {**payload(cmd), **change},
+        format="json",
+        HTTP_IDEMPOTENCY_KEY=str(cmd.idempotency_key),
+    )
+    assert response.status_code == 400 and not Agreement.objects.exists()
