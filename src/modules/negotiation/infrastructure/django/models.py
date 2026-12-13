@@ -129,11 +129,17 @@ class NegotiationCommand(models.Model):
     operation = models.CharField(max_length=24)
     key = models.UUIDField()
     intent = models.CharField(max_length=64)
+    hmac_key_version = models.CharField(max_length=32, null=True)
     created_at = models.DateTimeField()
     revision_id = models.UUIDField(null=True)
 
     class Meta:
         constraints: ClassVar = [
+            models.CheckConstraint(
+                condition=Q(hmac_key_version__isnull=True)
+                | (Q(operation="COUNTER") & Q(hmac_key_version__regex=r"^[A-Za-z0-9_-]{1,32}$")),
+                name="neg_command_hmac_version",
+            ),
             models.UniqueConstraint(
                 fields=["tenant_id", "customer_id", "debt_id", "operation", "key"],
                 name="neg_command_key_unique",

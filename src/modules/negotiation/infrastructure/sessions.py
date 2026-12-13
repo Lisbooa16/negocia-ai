@@ -115,7 +115,7 @@ class DjangoSessionRepository:
         return record
 
     @staticmethod
-    def save_command(row, operation, key, intent, now, revision_id=None):
+    def save_command(row, operation, key, intent, now, revision_id=None, hmac_key_version=None):
         NegotiationCommand.objects.create(
             tenant_id=row.tenant_id,
             customer_id=row.customer_id,
@@ -124,6 +124,7 @@ class DjangoSessionRepository:
             operation=operation,
             key=key,
             intent=intent,
+            hmac_key_version=hmac_key_version,
             created_at=now,
             revision_id=revision_id,
         )

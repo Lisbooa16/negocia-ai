@@ -1,9 +1,7 @@
 from datetime import timedelta
 from hashlib import sha256
-from hmac import new as hmac_new
+from hmac import compare_digest
 from zoneinfo import ZoneInfo
-
-from django.conf import settings
 
 from modules.consumer_access.infrastructure.store import consumer_event
 from modules.negotiation.application.eligibility import EligibilityReason
@@ -11,12 +9,14 @@ from modules.negotiation.domain.counteroffers import counteroffer
 from modules.negotiation.domain.offers import initial_alternatives
 from modules.negotiation.domain.session import OPERATING, EventType, NegotiationError, SessionStatus
 from modules.negotiation.infrastructure.django.models import (
+    NegotiationCommand,
     NegotiationEvent,
     OfferOption,
     OfferRevision,
 )
 from modules.negotiation.infrastructure.django.models import NegotiationSession as Session
 from modules.negotiation.infrastructure.eligibility import DjangoEligibilityRepository
+from modules.negotiation.infrastructure.idempotency import counter_intent
 from modules.negotiation.infrastructure.sessions import entity
 from modules.negotiation.infrastructure.snapshots import dump, load
 from modules.policy.infrastructure.django.models import NegotiationPolicyVersion
@@ -111,28 +111,26 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
             consumer_event("negotiation.offer.generate", authenticated.principal, row.id)
             return result
 
+    def counter_command(self, authenticated, debt, command):
+        prior = NegotiationCommand.objects.filter(
+            tenant_id=authenticated.principal.tenant_id,
+            customer_id=authenticated.principal.customer_id,
+            debt_id=debt.id,
+            operation="COUNTER",
+            key=command.key,
+        ).first()
+        intent, key_version = counter_intent(command, prior)
+        if prior and not compare_digest(prior.intent, intent):
+            raise NegotiationError("idempotency_conflict")
+        return prior, intent, key_version
+
     def counter(self, context, command):
         with self.authorized(context, session_id=command.session_id) as (authenticated, debt):
             now = self.clock()
             row = Session.objects.get(id=command.session_id)
             reason, resolution = self.check(authenticated, debt, row, now)
             row = Session.objects.select_for_update().get(id=row.id)
-            secret = settings.NEGOTIATION_IDEMPOTENCY_HMAC_KEY
-            if (
-                not isinstance(secret, str)
-                or len(secret) < 32
-                or secret
-                in (
-                    settings.SECRET_KEY,
-                    settings.CONSUMER_RATE_HMAC_KEY,
-                    settings.LOGIN_RATE_HMAC_KEY,
-                    settings.CUSTOMER_CPF_HMAC_KEY,
-                )
-            ):
-                raise NegotiationError("idempotency_unavailable", 503)
-            canonical = f"{row.id}:{command.expected_session_version}:{command.expected_offer_revision}:{command.budget.monthly:.2f}:{command.budget.down_payment:.2f}:{command.first_payment_date}"
-            intent = hmac_new(secret.encode(), canonical.encode(), "sha256").hexdigest()
-            prior = self.command(authenticated, debt.id, "COUNTER", command.key, intent)
+            prior, intent, key_version = self.counter_command(authenticated, debt, command)
             if prior:
                 if prior.revision_id is None:
                     result = {"reason": "NO_FEASIBLE_COUNTEROFFER", "replayed": True}
@@ -168,7 +166,13 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
                     )
                     result = self.present(row, revision, now, reason, resolution)
                 self.save_command(
-                    row, "COUNTER", command.key, intent, now, revision.id if revision else None
+                    row,
+                    "COUNTER",
+                    command.key,
+                    intent,
+                    now,
+                    revision.id if revision else None,
+                    hmac_key_version=key_version,
                 )
             consumer_event("negotiation.offer.counter", authenticated.principal, row.id)
             return result
