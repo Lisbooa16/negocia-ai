@@ -1,5 +1,9 @@
 # NEG-7 — Agreement Management
 
+Este documento registra a entrega original até `5080165`. As correções da PR #26,
+a nova regressão e o comparativo de cobertura estão no
+[relatório de revisão](NEG-7-revisao-PR26.md).
+
 Data: 13/12/2026. Base: `398ce46` (develop), incluindo `e0586ab` e correções da
 PR #25. Branch local: `feature/NEG-7-agreement-management`. Jira consultado somente
 para leitura: NEG-7 e NEG-45..49. Nenhum push, PR, merge, consulta de CI ou alteração

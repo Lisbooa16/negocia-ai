@@ -1,5 +1,12 @@
 # ADR-026 — Formalização atômica de acordos
 
+Atualização da PR #26: o evento imutável persiste `rule_version`, exigido por
+constraint em BREACHED/CANCELLED. A migration 0005 não reescreve decisões antigas
+e bloqueia reverse que perderia versões registradas. O lookup usa duas contagens
+SQL e índice tenant/debt/status, sem materializar todos os estados em Python;
+NULL, estado desconhecido, duplicidade ou indisponibilidade continuam falhando
+fechado. Detalhes e limites no [relatório da revisão](../NEG-7-revisao-PR26.md).
+
 Data: 13/12/2026. Implementação local; homologação de negócio e acesso público separados.
 
 ## Contexto e decisão

@@ -31,6 +31,9 @@ auditoria; preservar o schema e os registros no rollback operacional.
 
 Detalhes: [entrega NEG-7](docs/NEG-7-entrega.md) e
 [ADR-026](docs/adr/ADR-026-atomic-agreement-management.md).
+Correções de payload, histórico de regras, lookup e cobertura:
+[revisão PR #26](docs/NEG-7-revisao-PR26.md). A migration 0005 exige versão de regra
+em quebra/cancelamento e não pode ser revertida se isso descartar versões registradas.
 
 ## Negotiation Engine — NEG-6 (em validação)
 
