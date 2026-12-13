@@ -17,10 +17,11 @@ incrementa versão da sessão. Replay devolve original com validade atual. Tenta
 inviável preserva oferta anterior e registra evento/auditoria. Handoff é somente
 evento idempotente, sem mensagem ou atendimento real.
 
-Idempotência de orçamento usa HMAC-SHA256 com chave independente obrigatória
-NEGOTIATION_IDEMPOTENCY_HMAC_KEY (mínimo 32 caracteres), sem fallback para SECRET_KEY.
-Ausência retorna 503. Rotação exige estratégia de retenção/migração antes do piloto;
-não se promete replay estável após rotação arbitrária. Não persiste orçamento bruto.
+Idempotência de orçamento usa HMAC-SHA256 versionado e chave independente, sem
+fallback para SECRET_KEY. O comando imutável guarda somente digest e versão;
+registros legados continuam verificáveis com a chave legada. Não persiste orçamento
+bruto. Configuração, rotação em duas fases e retenção estão no
+[complemento da PR #25](NEG-6-revisao-PR25.md).
 
 API POST offers/counter/ exige versão da sessão e UUID da revisão esperada,
 Idempotency-Key, strings monetárias limitadas/sem expoente, CSRF/quota/no-store.
@@ -33,6 +34,10 @@ R$5000/12/R$200/entrada zero → desconto52%, 12×200. Benchmark Windows observa
 precedência, além de orçamento inválido. Limite algorítmico ≤10000×24; não é SLA.
 Mypy: 385 arquivos sem erros. Testes transacionais/replay/handoff em execução.
 
-Risco operacional: busca pode manter lock Tenant por segundos; medir capacidade
-antes de piloto. Cobertura/benchmark de todos limites, concorrência completa e CI
-final permanecem pendentes. Acesso público e gate real de acordos continuam bloqueados.
+Correção PR #25: a busca usa resolução imutável capturada sob locks e executa em
+autocommit. Nova transação reautentica e revalida saldo/política/calendário, sessão,
+revisão e chave antes de persistir ou devolver replay concorrente. Mudança rejeita
+comando sem efeito financeiro parcial; cliente reconsulta e decide novo comando.
+O as_of original e seu TTL são preservados. Não há retry de cálculo silencioso.
+Medições e validações atuais constam no [complemento](NEG-6-revisao-PR25.md).
+Acesso público e gate real de acordos continuam bloqueados.

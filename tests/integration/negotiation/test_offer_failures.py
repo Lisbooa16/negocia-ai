@@ -25,7 +25,7 @@ from tests.integration.consumer_access.conftest import debt
 from tests.integration.negotiation.test_eligibility import TestAgreementLookup, published_policy
 from tests.integration.negotiation.test_sessions import context
 
-pytestmark = pytest.mark.django_db
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def prepare(world):

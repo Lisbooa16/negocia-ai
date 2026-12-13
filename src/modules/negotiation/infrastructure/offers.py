@@ -1,7 +1,10 @@
+from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
 from hmac import compare_digest
 from zoneinfo import ZoneInfo
+
+from django.db import transaction
 
 from modules.consumer_access.infrastructure.store import consumer_event
 from modules.negotiation.application.eligibility import EligibilityReason
@@ -124,7 +127,50 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
             raise NegotiationError("idempotency_conflict")
         return prior, intent, key_version
 
+    @staticmethod
+    def counter_preconditions(row, command, reason, now):
+        if (
+            row.version != command.expected_session_version
+            or row.current_revision_id != command.expected_offer_revision
+        ):
+            raise NegotiationError("version_conflict")
+        if reason is not EligibilityReason.ELIGIBLE:
+            raise NegotiationError(
+                reason.value.lower(),
+                503 if reason is EligibilityReason.AGREEMENT_CHECK_UNAVAILABLE else 409,
+            )
+        if now < row.updated_at:
+            raise NegotiationError("invalid_clock", 503)
+
+    def counter_replay(self, authenticated, row, prior, now, reason, resolution):
+        if prior.revision_id is None:
+            result = {"reason": "NO_FEASIBLE_COUNTEROFFER", "replayed": True}
+        else:
+            revision = OfferRevision.objects.get(id=prior.revision_id, session_id=row.id)
+            result = self.present(row, revision, now, reason, resolution, True)
+        consumer_event("negotiation.offer.counter", authenticated.principal, row.id)
+        return result
+
     def counter(self, context, command):
+        if not transaction.get_autocommit():
+            raise NegotiationError("counter_requires_autocommit", 503)
+        # Capture a frozen Pricing Engine resolution under the established
+        # Tenant -> credential chain -> debt -> policy -> session lock order.
+        with self.authorized(context, session_id=command.session_id) as (authenticated, debt):
+            captured_at = self.clock()
+            row = Session.objects.get(id=command.session_id)
+            reason, snapshot = self.check(authenticated, debt, row, captured_at)
+            row = Session.objects.select_for_update().get(id=row.id)
+            prior, _, _ = self.counter_command(authenticated, debt, command)
+            if prior:
+                return self.counter_replay(authenticated, row, prior, captured_at, reason, snapshot)
+            self.counter_preconditions(row, command, reason, captured_at)
+
+        # No ORM, authorization credential or live model is used by this search.
+        search = counteroffer(snapshot, command.budget, command.first_payment_date)
+
+        # Reauthenticate even for replay. The tenant lock serializes compliant
+        # financial/security writers and concurrent commands through this commit.
         with self.authorized(context, session_id=command.session_id) as (authenticated, debt):
             now = self.clock()
             row = Session.objects.get(id=command.session_id)
@@ -132,48 +178,42 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
             row = Session.objects.select_for_update().get(id=row.id)
             prior, intent, key_version = self.counter_command(authenticated, debt, command)
             if prior:
-                if prior.revision_id is None:
-                    result = {"reason": "NO_FEASIBLE_COUNTEROFFER", "replayed": True}
-                else:
-                    revision = OfferRevision.objects.get(id=prior.revision_id, session_id=row.id)
-                    result = self.present(row, revision, now, reason, resolution, True)
-            else:
-                if (
-                    row.version != command.expected_session_version
-                    or row.current_revision_id != command.expected_offer_revision
-                ):
-                    raise NegotiationError("version_conflict")
-                if reason is not EligibilityReason.ELIGIBLE:
-                    raise NegotiationError(
-                        reason.value.lower(),
-                        503 if reason is EligibilityReason.AGREEMENT_CHECK_UNAVAILABLE else 409,
-                    )
-                search = counteroffer(resolution, command.budget, command.first_payment_date)
-                revision = None
-                if search.option is None:
-                    self.event(
-                        row,
-                        authenticated,
-                        EventType.NO_FEASIBLE_OPTION,
-                        now,
-                        row.status,
-                        reason="NO_FEASIBLE_COUNTEROFFER",
-                    )
-                    result = {"reason": "NO_FEASIBLE_COUNTEROFFER", "replayed": False}
-                else:
-                    revision = self.persist_revision(
-                        authenticated, debt, row, now, resolution, (search.option,), "COUNTER"
-                    )
-                    result = self.present(row, revision, now, reason, resolution)
-                self.save_command(
+                return self.counter_replay(authenticated, row, prior, now, reason, resolution)
+            self.counter_preconditions(row, command, reason, now)
+            if now < captured_at:
+                raise NegotiationError("invalid_clock", 503)
+            # Ignore only the evaluation instant; compare every financial input,
+            # business date and complete selected policy, including its terms.
+            if (
+                replace(resolution.context, as_of=captured_at) != snapshot.context
+                or resolution.selected != snapshot.selected
+            ):
+                raise NegotiationError("version_conflict")
+            revision = None
+            if search.option is None:
+                self.event(
                     row,
-                    "COUNTER",
-                    command.key,
-                    intent,
+                    authenticated,
+                    EventType.NO_FEASIBLE_OPTION,
                     now,
-                    revision.id if revision else None,
-                    hmac_key_version=key_version,
+                    row.status,
+                    reason="NO_FEASIBLE_COUNTEROFFER",
                 )
+                result = {"reason": "NO_FEASIBLE_COUNTEROFFER", "replayed": False}
+            else:
+                revision = self.persist_revision(
+                    authenticated, debt, row, now, snapshot, (search.option,), "COUNTER"
+                )
+                result = self.present(row, revision, now, reason, resolution)
+            self.save_command(
+                row,
+                "COUNTER",
+                command.key,
+                intent,
+                now,
+                revision.id if revision else None,
+                hmac_key_version=key_version,
+            )
             consumer_event("negotiation.offer.counter", authenticated.principal, row.id)
             return result
 
@@ -332,6 +372,9 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
         return expiry
 
     def persist_revision(self, authenticated, debt, row, now, resolution, options, source):
+        expires_at = self.expiry(row, resolution, resolution.context.as_of)
+        if expires_at <= now:
+            raise NegotiationError("offer_expired")
         prior = OfferRevision.objects.filter(session_id=row.id).order_by("-version").first()
         revision = OfferRevision.objects.create(
             tenant_id=row.tenant_id,
@@ -340,8 +383,8 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
             session_id=row.id,
             version=prior.version + 1 if prior else 1,
             source=source,
-            as_of=now,
-            expires_at=self.expiry(row, resolution, now),
+            as_of=resolution.context.as_of,
+            expires_at=expires_at,
             business_date=resolution.context.business_date,
             policy_id=resolution.selected.policy.id,
             policy_version_id=resolution.selected.policy_version.id,

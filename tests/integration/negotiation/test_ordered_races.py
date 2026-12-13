@@ -1,8 +1,11 @@
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from threading import Event
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
-from django.db import connection, transaction
+from django.db import connection, connections, transaction
 
 from modules.consumer_access.domain.entities import ConsumerAccessError
 from modules.consumer_access.infrastructure.store import DjangoConsumerAccessStore
@@ -23,19 +26,59 @@ from modules.negotiation.infrastructure.offers import DjangoOfferRepository
 from modules.negotiation.infrastructure.sessions import DjangoSessionRepository
 from modules.tenancy.infrastructure.django.models import Tenant
 from tests.integration.consumer_access.conftest import SyntheticAuthority, debt
-from tests.integration.consumer_access.test_concurrency import locked_race
+from tests.integration.consumer_access.test_concurrency import wait_for_lock
 from tests.integration.negotiation.test_eligibility import TestAgreementLookup, published_policy
 from tests.integration.negotiation.test_sessions import context
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def setup(world, settings):
+def locked_race(tenant, first, second, *, first_is_counter=True):
+    """Observe contention at the actual persistence commit, without wrapping CPU work."""
+    ready, pids = Event(), []
+    db = connections["default"]
+    original_commit = db.commit
+    commits = 0
+    future = None
+
+    def worker():
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                pids.append(cursor.fetchone()[0])
+            ready.set()
+            return second()
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(1) as pool:
+
+        def commit():
+            nonlocal commits, future
+            commits += 1
+            if commits == (2 if first_is_counter else 1):
+                future = pool.submit(worker)
+                assert ready.wait(10)
+                wait_for_lock(pids[0])
+            original_commit()
+
+        with patch.object(db, "commit", commit):
+            if first_is_counter:
+                result = first()
+            else:
+                with transaction.atomic():
+                    Tenant.objects.select_for_update().get(id=tenant.id)
+                    result = first()
+        assert future is not None
+        return result, future.result(20)
+
+
+def setup(world, settings, **terms):
     assert connection.vendor == "postgresql"
     settings.NEGOTIATION_IDEMPOTENCY_HMAC_KEY = "synthetic-neg6-races-idempotency-key-001"
     tenant, _, customer, *_ = world
     row = debt(tenant, customer)
-    root, _version = published_policy(row)
+    root, _version = published_policy(row, **terms)
     actor = context(tenant, customer)
     sessions = DjangoSessionRepository()
     session = StartNegotiation(sessions).execute(actor, row.id, uuid4()).session
@@ -75,7 +118,10 @@ def test_counter_close_both_commit_orders(world, settings, winner):
         )
 
     _first, second = locked_race(
-        tenant, counter if winner == "counter" else close, close if winner == "counter" else counter
+        tenant,
+        counter if winner == "counter" else close,
+        close if winner == "counter" else counter,
+        first_is_counter=winner == "counter",
     )
     assert second == "version_conflict"
     assert OfferRevision.objects.count() == (2 if winner == "counter" else 1)
@@ -115,6 +161,7 @@ def test_counter_against_revocation_and_policy_both_orders(world, settings, winn
         tenant,
         counter if winner == "counter" else modify,
         modify if winner == "counter" else counter,
+        first_is_counter=winner == "counter",
     )
     assert OfferRevision.objects.count() == (2 if winner == "counter" else 1)
     if winner == "change":
@@ -174,6 +221,7 @@ def test_counter_against_real_financial_writers(world, settings, winner, change)
         tenant,
         counter if winner == "counter" else modify,
         modify if winner == "counter" else counter,
+        first_is_counter=winner == "counter",
     )
     assert OfferRevision.objects.count() == 2
     latest = OfferRevision.objects.order_by("-version").first()
@@ -249,6 +297,7 @@ def test_generation_expiration_both_commit_orders(world, settings, winner):
         tenant,
         counter if winner == "counter" else expire,
         expire if winner == "counter" else counter,
+        first_is_counter=winner == "counter",
     )
     assert second == "version_conflict"
     if winner == "counter":

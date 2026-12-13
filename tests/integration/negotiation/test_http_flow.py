@@ -19,7 +19,7 @@ from modules.tenancy.application.tenant_context import TenantContext
 from tests.integration.consumer_access.conftest import debt, login
 from tests.integration.negotiation.test_eligibility import TestAgreementLookup, published_policy
 
-pytestmark = pytest.mark.django_db
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def test_all_consumer_routes_with_explicit_test_agreement_port(
