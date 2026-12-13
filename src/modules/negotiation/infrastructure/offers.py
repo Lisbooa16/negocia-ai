@@ -4,6 +4,7 @@ from hashlib import sha256
 from hmac import compare_digest
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.db import transaction
 
 from modules.consumer_access.infrastructure.store import consumer_event
@@ -297,7 +298,7 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
                 status = "STALE"
             if (
                 financial.schedule.items[0].due_date
-                < now.astimezone(ZoneInfo("America/Sao_Paulo")).date()
+                < now.astimezone(ZoneInfo(settings.BUSINESS_TIME_ZONE)).date()
                 and status == "CURRENT"
             ):
                 status = "STALE"

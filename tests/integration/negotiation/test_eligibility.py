@@ -104,15 +104,15 @@ def test_agreement_gate_and_persisted_decision(world, state, reason):
     )
 
 
-def test_production_default_fails_closed(world):
+def test_production_default_uses_real_agreement_source(world):
     tenant, _, customer, *_ = world
     row = debt(tenant, customer)
     published_policy(row)
     actor = context(tenant, customer)
     session = StartNegotiation(DjangoSessionRepository()).execute(actor, row.id, uuid4()).session
     result = EvaluateEligibility(DjangoEligibilityRepository()).execute(actor, session.id, 1)
-    assert result.reason == EligibilityReason.AGREEMENT_CHECK_UNAVAILABLE
-    assert NegotiationSession.objects.get().status == "OPEN"
+    assert result.reason == EligibilityReason.ELIGIBLE
+    assert NegotiationSession.objects.get().status == "ELIGIBILITY_CHECKED"
 
 
 @pytest.mark.parametrize(

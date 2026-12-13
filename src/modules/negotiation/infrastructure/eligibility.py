@@ -31,7 +31,11 @@ class UnavailableAgreementLookup:
 class DjangoEligibilityRepository(DjangoSessionRepository):
     def __init__(self, agreements: ActiveAgreementLookup | None = None, clock=None):
         super().__init__(clock)
-        self.agreements = agreements or UnavailableAgreementLookup()
+        if agreements is None:
+            from modules.agreements.infrastructure.lookup import DjangoActiveAgreementLookup
+
+            agreements = DjangoActiveAgreementLookup()
+        self.agreements = agreements
 
     def resolve(self, authenticated, debt, now):
         snapshot = (

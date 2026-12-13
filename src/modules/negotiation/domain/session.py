@@ -34,9 +34,12 @@ TRANSITIONS = MappingProxyType(
         SessionStatus.OPEN: frozenset({SessionStatus.ELIGIBILITY_CHECKED}),
         SessionStatus.ELIGIBILITY_CHECKED: frozenset({SessionStatus.OFFER_GENERATED}),
         SessionStatus.OFFER_GENERATED: frozenset(
-            {SessionStatus.NEGOTIATING, SessionStatus.OFFER_GENERATED}
+            {SessionStatus.NEGOTIATING, SessionStatus.OFFER_GENERATED, SessionStatus.OFFER_ACCEPTED}
         ),
-        SessionStatus.NEGOTIATING: frozenset({SessionStatus.NEGOTIATING}),
+        SessionStatus.NEGOTIATING: frozenset(
+            {SessionStatus.NEGOTIATING, SessionStatus.OFFER_ACCEPTED}
+        ),
+        SessionStatus.OFFER_ACCEPTED: frozenset({SessionStatus.AGREEMENT_CREATED}),
     }
 )
 
@@ -49,6 +52,8 @@ class NegotiationChannel(StrEnum):
 
 
 class EventType(StrEnum):
+    OFFER_ACCEPTED = "OFFER_ACCEPTED"
+    AGREEMENT_CREATED = "AGREEMENT_CREATED"
     SESSION_OPENED = "SESSION_OPENED"
     SESSION_CLOSED = "SESSION_CLOSED"
     SESSION_EXPIRED = "SESSION_EXPIRED"
@@ -105,13 +110,15 @@ class NegotiationSession:
         if type(expected) is not int or expected != self.version:
             raise NegotiationError("version_conflict")
         expired = self.expired(now)
-        if self.status not in OPERATING:
+        if self.status not in (*OPERATING, SessionStatus.OFFER_ACCEPTED):
             raise NegotiationError("session_terminal")
         if not isinstance(target, SessionStatus):
             raise NegotiationError("invalid_transition")
         if expired:
             if target is not SessionStatus.EXPIRED:
                 raise NegotiationError("session_expired")
-        elif target is not SessionStatus.CLOSED and target not in TRANSITIONS[self.status]:
+        elif (target is SessionStatus.CLOSED and self.status not in OPERATING) or (
+            target is not SessionStatus.CLOSED and target not in TRANSITIONS[self.status]
+        ):
             raise NegotiationError("invalid_transition")
         return replace(self, status=target, version=self.version + 1, updated_at=now)

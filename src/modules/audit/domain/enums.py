@@ -16,6 +16,12 @@ class AuditActorKind(StrEnum):
 
 
 class AuditAction(StrEnum):
+    AGREEMENT_TERMS = "agreement.terms.read"
+    AGREEMENT_ACCEPT = "agreement.accept"
+    AGREEMENT_CREATE = "agreement.create"
+    AGREEMENT_READ = "agreement.read"
+    AGREEMENT_RECEIPT = "agreement.receipt.read"
+    AGREEMENT_TRANSITION = "agreement.transition"
     NEGOTIATION_HISTORY = "negotiation.history.read"
     NEGOTIATION_COUNTER = "negotiation.offer.counter"
     NEGOTIATION_HANDOFF = "negotiation.handoff"
@@ -87,6 +93,7 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    AGREEMENT = "AGREEMENT"
     NEGOTIATION = "NEGOTIATION"
     POLICY_VERSION = "POLICY_VERSION"
     POLICY = "POLICY"
@@ -120,6 +127,11 @@ def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason
             or (outcome == AuditOutcome.FAILURE and reason == AuditReason.PERSISTENCE_FAILURE)
         )
     consumer_actions = {
+        AuditAction.AGREEMENT_TERMS,
+        AuditAction.AGREEMENT_ACCEPT,
+        AuditAction.AGREEMENT_CREATE,
+        AuditAction.AGREEMENT_READ,
+        AuditAction.AGREEMENT_RECEIPT,
         AuditAction.NEGOTIATION_HISTORY,
         AuditAction.NEGOTIATION_COUNTER,
         AuditAction.NEGOTIATION_HANDOFF,
