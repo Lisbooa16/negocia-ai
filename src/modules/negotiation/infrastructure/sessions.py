@@ -98,7 +98,7 @@ class DjangoSessionRepository:
             updated.version,
             updated.updated_at,
         )
-        row.save(update_fields=["status", "version", "updated_at"])
+        row.save(update_fields=["status", "version", "updated_at", "current_revision_id"])
         self.event(row, context, kind, now, before)
 
     @staticmethod

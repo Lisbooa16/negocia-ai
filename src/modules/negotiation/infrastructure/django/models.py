@@ -26,6 +26,16 @@ class NegotiationSession(models.Model):
     class Meta:
         constraints: ClassVar = [
             models.CheckConstraint(
+                condition=Q(
+                    status__in=["OPEN", "ELIGIBILITY_CHECKED"], current_revision_id__isnull=True
+                )
+                | Q(
+                    status__in=["OFFER_GENERATED", "NEGOTIATING"], current_revision_id__isnull=False
+                )
+                | Q(status__in=["CLOSED", "EXPIRED"]),
+                name="neg_session_offer_projection",
+            ),
+            models.CheckConstraint(
                 condition=Q(status__in=[*OPERATING, "EXPIRED", "CLOSED"]),
                 name="neg_session_runtime_status",
             ),

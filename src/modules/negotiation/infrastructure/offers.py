@@ -361,7 +361,6 @@ class DjangoOfferRepository(DjangoEligibilityRepository):
                 revision_id=row.current_revision_id,
             )
         row.current_revision_id = revision.id
-        row.save(update_fields=["current_revision_id"])
         target = SessionStatus.OFFER_GENERATED if source == "INITIAL" else SessionStatus.NEGOTIATING
         if row.status == SessionStatus.NEGOTIATING:
             target = SessionStatus.NEGOTIATING

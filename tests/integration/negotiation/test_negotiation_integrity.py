@@ -86,4 +86,25 @@ def test_reserved_states_cannot_be_inserted_even_through_sql(world, status):
     with pytest.raises(IntegrityError) as error, transaction.atomic():
         NegotiationSession.objects.create(**values)
     assert error.value.__cause__.sqlstate == "23514"
-    assert error.value.__cause__.diag.constraint_name == "neg_session_runtime_status"
+    # Both independent checks reject reserved states. PostgreSQL evaluates the
+    # projection check first by constraint name; verify the runtime guard exists too.
+    assert error.value.__cause__.diag.constraint_name == "neg_session_offer_projection"
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT convalidated FROM pg_constraint WHERE conname='neg_session_runtime_status'"
+        )
+        assert cursor.fetchone() == (True,)
+
+
+def test_current_projection_and_session_state_must_agree_in_sql(world):
+    tenant, _, customer, *_ = world
+    row = debt(tenant, customer)
+    actor = context(tenant, customer)
+    session = StartNegotiation(DjangoSessionRepository()).execute(actor, row.id, uuid4()).session
+    with pytest.raises(IntegrityError) as error, transaction.atomic():
+        NegotiationSession.objects.filter(id=session.id).update(current_revision_id=uuid4())
+    assert error.value.__cause__.diag.constraint_name == "neg_session_offer_projection"
+    NegotiationSession.objects.filter(id=session.id).update(status="ELIGIBILITY_CHECKED", version=2)
+    with pytest.raises(IntegrityError) as error, transaction.atomic():
+        NegotiationSession.objects.filter(id=session.id).update(status="OFFER_GENERATED", version=3)
+    assert error.value.__cause__.diag.constraint_name == "neg_session_offer_projection"

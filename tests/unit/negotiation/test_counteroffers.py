@@ -74,3 +74,43 @@ def test_precedence_matches_small_exhaustive_reference():
                 ):
                     candidates.append((point, count, entry, option))
     assert actual.option == min(candidates, key=lambda x: x[:3])[3]
+
+
+@pytest.mark.parametrize("balance", ["0.01", "14.60", "9999999999999999.99"])
+def test_exact_grid_matches_existing_calculator_at_rounding_boundaries(balance):
+    from modules.negotiation.domain.discount_calculator import DiscountCalculator
+
+    source = resolution(
+        balance,
+        discount_min_pct=Decimal("91.35"),
+        discount_initial_pct=Decimal("91.37"),
+        discount_max_pct=Decimal("91.45"),
+    )
+    calculator = DiscountCalculator()
+    quotes = list(calculator.exact_grid(source))
+    assert len(quotes) == 11
+    for percentage, net in quotes:
+        calculation = calculator.requested(source, percentage)
+        assert calculation.net == net
+        assert calculation.net.to_payable() == net.to_payable()
+
+
+def test_worst_case_grid_is_bounded_without_financial_dto_per_pair():
+    source = resolution(
+        "9999999999999999.99",
+        discount_min_pct=Decimal("0"),
+        discount_initial_pct=Decimal("0"),
+        discount_max_pct=Decimal("99.99"),
+        max_installments=24,
+        min_installment_amount=Decimal("0.01"),
+        min_down_payment_pct=Decimal("0"),
+    )
+    start = perf_counter()
+    result = counteroffer(source, CounterBudget(Decimal("0.01"), Decimal("0")))
+    elapsed = perf_counter() - start
+    assert result.option is None
+    assert result.discounts_checked == 10000
+    assert result.pairs_checked == 10000 * 23
+    print(
+        f"counter worst case: {elapsed:.6f}s; {result.discounts_checked} discounts; {result.pairs_checked} pairs"
+    )

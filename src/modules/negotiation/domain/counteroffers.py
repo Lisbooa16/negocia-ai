@@ -53,15 +53,9 @@ def counteroffer(
     checked = pairs = 0
     # Existing contract is 0..99.99 inclusive: precisely 10,000 points. Never
     # discard a valid endpoint to satisfy an assumed 0..100 grid size.
-    for points in range(
-        Money(terms.discount_min_pct, Currency.BRL).cents,
-        Money(terms.discount_max_pct, Currency.BRL).cents + 1,
-    ):
+    for percentage, net in DiscountCalculator().exact_grid(source):
         checked += 1
-        discount = DiscountCalculator().requested(source, Money.from_cents(points).amount)
-        if isinstance(discount, PricingRejection):
-            continue
-        payable = discount.net.to_payable().payable
+        payable = net.to_payable().payable
         total = payable.cents
         if total <= 0:
             continue
@@ -80,6 +74,9 @@ def counteroffer(
             lower = max(minimum_entry, total - count * monthly, 0)
             upper = min(maximum_entry, total - count * minimum_payment, total - 1)
             if lower > upper:
+                continue
+            discount = DiscountCalculator().requested(source, percentage)
+            if isinstance(discount, PricingRejection):
                 continue
             option = build_option(
                 source,

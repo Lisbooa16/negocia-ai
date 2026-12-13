@@ -29,18 +29,32 @@ class InitialRequest(CloseRequest):
     first_payment_date = serializers.DateField(required=False)
 
 
+class DecimalStringField(serializers.RegexField):
+    def to_internal_value(self, data):
+        if type(data) is not str:
+            raise serializers.ValidationError("Decimal string required")
+        return super().to_internal_value(data)
+
+
+class UUIDStringField(serializers.UUIDField):
+    def to_internal_value(self, data):
+        if type(data) is not str:
+            raise serializers.ValidationError("UUID string required")
+        return super().to_internal_value(data)
+
+
 class CounterRequest(InitialRequest):
-    expected_offer_revision = serializers.UUIDField()
-    monthly_budget = serializers.RegexField(
+    expected_offer_revision = UUIDStringField()
+    monthly_budget = DecimalStringField(
         r"\A(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?\Z", max_length=19, trim_whitespace=False
     )
-    down_payment_budget = serializers.RegexField(
+    down_payment_budget = DecimalStringField(
         r"\A(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?\Z", max_length=19, trim_whitespace=False
     )
 
 
 class RefreshRequest(InitialRequest):
-    expected_offer_revision = serializers.UUIDField()
+    expected_offer_revision = UUIDStringField()
 
 
 class HandoffResponse(serializers.Serializer):
