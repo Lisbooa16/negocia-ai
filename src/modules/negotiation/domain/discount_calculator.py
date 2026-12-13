@@ -1,5 +1,6 @@
 """Exact nominal discounts from one selected policy and current balance."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -40,6 +41,27 @@ class DiscountCalculation:
 
 
 class DiscountCalculator:
+    @staticmethod
+    def _net(base: Money, basis_points: int) -> Money:
+        return Money(basis_point_amount(base.amount, 10000 - basis_points), base.currency)
+
+    def exact_grid(self, resolution: PolicyResolution) -> Iterator[tuple[Decimal, Money]]:
+        """Bounded exact quotes from one isolated, validated commercial snapshot.
+
+        No payable conversion or authorization occurs here. The winner must still
+        pass requested(), PaymentCalculator and PricingValidator before persistence.
+        """
+        snapshot = checked_resolution(resolution)
+        if snapshot.status is not PolicyResolutionStatus.SELECTED:
+            raise InvalidPricingError("Selected resolution required")
+        assert snapshot.selected is not None and snapshot.context is not None
+        limits = snapshot.selected.policy_version.terms.discount_limits
+        base = Money(snapshot.context.outstanding_amount, snapshot.context.currency)
+        minimum = Money(limits.minimum_pct, base.currency).cents
+        maximum = Money(limits.maximum_pct, base.currency).cents
+        for points in range(minimum, maximum + 1):
+            yield Money.from_cents(points).amount, self._net(base, points)
+
     def initial(self, resolution: PolicyResolution) -> DiscountCalculation | PricingRejection:
         snapshot = checked_resolution(resolution)
         if snapshot.status is not PolicyResolutionStatus.SELECTED:
@@ -63,7 +85,7 @@ class DiscountCalculator:
         assert decision.percentage is not None
         base = Money(snapshot.context.outstanding_amount, snapshot.context.currency)
         basis_points = Money(decision.percentage, base.currency).cents
-        net = Money(basis_point_amount(base.amount, 10000 - basis_points), base.currency)
+        net = self._net(base, basis_points)
         return DiscountCalculation(
             FinancialProvenance(snapshot),
             base,

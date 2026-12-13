@@ -1,5 +1,30 @@
 # Negocia AI
 
+## Negotiation Engine — NEG-6 (em validação)
+
+Sessões persistentes, elegibilidade, ofertas iniciais, contrapropostas, estados,
+validade/refresh e histórico autenticado usam o Pricing Engine existente. Aplicar
+migrations antes de servir. `NEGOTIATION_TTL_SECONDS` tem padrão 604800 (sete dias).
+Contrapropostas usam `NEGOTIATION_IDEMPOTENCY_HMAC_KEYS` (mapa JSON versão → chave)
+e `NEGOTIATION_IDEMPOTENCY_HMAC_ACTIVE_VERSION`. Cada chave independente tem pelo
+menos 32 caracteres. Conservar chaves anteriores para replay; a variável legada
+`NEGOTIATION_IDEMPOTENCY_HMAC_KEY` atende registros antigos. Configuração ausente
+ou chave histórica indisponível falha com 503. Ver [rotação e retenção](docs/NEG-6-revisao-PR25.md).
+A busca financeira roda fora dos locks, entre captura e revalidação transacionais;
+COUNTER exige autocommit no chamador (sem `atomic()` ou `ATOMIC_REQUESTS`).
+
+Rotas de consumidor sob `/api/v1/consumer/`: `debts/{id}/negotiations/`,
+`negotiations/{id}/`, `eligibility/`, `offers/initial/`, `offers/counter/`,
+`offers/current/`, `offers/refresh/`, `close/`, `handoff/` e `history/`.
+Comandos exigem CSRF e, salvo avaliação de elegibilidade, `Idempotency-Key` UUID.
+Staff consulta somente histórico em
+`/api/v1/tenants/{tenant_id}/negotiations/{id}/history/`, com permissão explícita.
+
+Acesso público permanece bloqueado pelo NEG-25. O gate de acordos de produção
+retorna UNAVAILABLE até fonte real do NEG-46; não há aceite, acordo ou pagamento.
+Detalhes, evidências e critérios ainda pendentes:
+[relatório NEG-6](docs/NEG-6-entrega.md) e [ADR-025](docs/adr/ADR-025-negotiation-engine.md).
+
 ## Acesso autorizado de consumidores — NEG-25
 
 O módulo `consumer_access` separa consumidor de staff: não cria User/Membership,

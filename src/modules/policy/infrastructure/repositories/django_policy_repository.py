@@ -98,14 +98,18 @@ def validated_version(policy, row):
 
 def scope(context):
     require_context(context)
+    return tenant_policy_scope(context.tenant_id)
+
+
+def tenant_policy_scope(tenant_id):
     latest = (
         models.NegotiationPolicyVersion.objects.filter(
-            tenant_id=context.tenant_id, policy_id=OuterRef("pk")
+            tenant_id=tenant_id, policy_id=OuterRef("pk")
         )
         .order_by("-version")
         .values("id")[:1]
     )
-    return models.NegotiationPolicy.objects.filter(tenant_id=context.tenant_id).annotate(
+    return models.NegotiationPolicy.objects.filter(tenant_id=tenant_id).annotate(
         latest_version_id=Subquery(latest)
     )
 
