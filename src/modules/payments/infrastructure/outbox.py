@@ -126,5 +126,11 @@ class DjangoPaymentOutbox:
                 received_at=self.clock(),
             )
             audit("payment.projection.initialize", event.tenant_id, agreement.id)
-            emit(event.tenant_id, agreement.id, "PaymentProjectionInitialized", agreement.id)
+            emit(
+                event.tenant_id,
+                agreement.id,
+                "PaymentProjectionInitialized",
+                agreement.id,
+                agreement.version,
+            )
             return True

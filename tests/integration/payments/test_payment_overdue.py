@@ -121,3 +121,27 @@ def test_remaining_overdue_obligation_prevents_regularization(world):
     inbox.process(inbox.receive(event_for(PaymentCharge.objects.get(), config)))
     assert Agreement.objects.get(id=aid).status == "OVERDUE"
     assert InstallmentPaymentState.objects.filter(status="OVERDUE").exists()
+
+
+def test_later_overdue_event_uses_agreement_version_after_regularization(world):
+    from modules.payments.infrastructure.django.models import PaymentOutbox
+
+    _, actor, aid, first, config, _, charges = arrange(world, mode="INSTALLMENTS")
+    initialize_states(actor, aid)
+    approve(config, aid)
+    first_day = after_due(first)
+    first_state = InstallmentPaymentState.objects.get(installment_id=first.id)
+    assert DjangoOverdue(lambda: first_day).process(first_state.id) == "OVERDUE"
+    charges.clock = lambda: first_day + timedelta(seconds=1)
+    charges.create(actor, aid, first.id, uuid4())
+    inbox = DjangoPaymentInbox(lambda: first_day + timedelta(seconds=2))
+    inbox.process(inbox.receive(event_for(PaymentCharge.objects.get(), config)))
+    assert Agreement.objects.get(id=aid).status == "ACTIVE"
+    second = Installment.objects.filter(agreement_id=aid).order_by("sequence")[1]
+    state = InstallmentPaymentState.objects.get(installment_id=second.id)
+    assert DjangoOverdue(lambda: after_due(second)).process(state.id) == "OVERDUE"
+    agreement = Agreement.objects.get(id=aid)
+    event = PaymentEvent.objects.get(event_type="InstallmentOverdue", reference_id=second.id)
+    envelope = PaymentOutbox.objects.get(event_id=event.id)
+    assert agreement.version == 4
+    assert envelope.aggregate_id == agreement.id and envelope.aggregate_version == agreement.version

@@ -142,7 +142,7 @@ class DjangoOverdue:
                 agreement.id,
                 "InstallmentOverdue",
                 state.installment_id,
-                state.version,
+                agreement.version + (agreement.status != "OVERDUE"),
                 rule.version,
             )
             if agreement.status != "OVERDUE":

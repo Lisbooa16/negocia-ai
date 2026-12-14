@@ -250,7 +250,7 @@ class DjangoPaymentInbox:
                             "created_at": self.clock(),
                         },
                     )
-                emit(tenant.id, charge.id if charge else inbox.id, "PaymentReversed", inbox.id)
+                emit(tenant.id, charge.id, "PaymentReversed", inbox.id, charge.version)
                 self.done(inbox)
                 audit("payment.reconciliation.divergent", tenant.id, inbox.id)
                 return "DONE"
@@ -389,7 +389,9 @@ class DjangoPaymentInbox:
                 charge.external_id = event.external_charge_id
                 charge.save()
             if reason:
-                emit(tenant.id, charge.id, "PaymentReconciliationDivergent", inbox.id)
+                emit(
+                    tenant.id, charge.id, "PaymentReconciliationDivergent", inbox.id, charge.version
+                )
             else:
                 from modules.payments.infrastructure.overdue import consolidated
 
@@ -495,5 +497,6 @@ class DjangoPaymentInbox:
                 row.id,
                 "PaymentQueryUnavailable" if failure else "PaymentQueryCompleted",
                 row.id,
+                row.version,
             )
         return failure or "DONE"
