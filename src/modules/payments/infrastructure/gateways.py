@@ -15,3 +15,8 @@ class UnavailablePaymentGateway:
 
     def get_charge(self, query: ChargeQuery) -> ChargeResult | None:
         raise GatewayError(GatewayFailure.UNAVAILABLE)
+
+
+class UnavailableTransactionReader:
+    def transactions(self, query: ChargeQuery):
+        raise GatewayError(GatewayFailure.UNAVAILABLE)

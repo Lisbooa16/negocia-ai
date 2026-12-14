@@ -16,6 +16,19 @@ class AuditActorKind(StrEnum):
 
 
 class AuditAction(StrEnum):
+    PAYMENT_PROJECTION = "payment.projection.initialize"
+    PAYMENT_RESERVE = "payment.charge.reserve"
+    PAYMENT_CREATE = "payment.charge.create"
+    PAYMENT_READ = "payment.charge.read"
+    PAYMENT_RECOVER = "payment.charge.recover"
+    PAYMENT_WEBHOOK = "payment.webhook.receive"
+    PAYMENT_WEBHOOK_PROCESS = "payment.webhook.process"
+    PAYMENT_WEBHOOK_CONFLICT = "payment.webhook.conflict"
+    PAYMENT_TRANSACTION = "payment.transaction.confirm"
+    PAYMENT_MATCH = "payment.reconciliation.match"
+    PAYMENT_DIVERGENT = "payment.reconciliation.divergent"
+    PAYMENT_ALLOCATION = "payment.allocation.create"
+    PAYMENT_OVERDUE = "payment.installment.overdue"
     AGREEMENT_TERMS = "agreement.terms.read"
     AGREEMENT_ACCEPT = "agreement.accept"
     AGREEMENT_CREATE = "agreement.create"
@@ -93,6 +106,7 @@ class AuditReason(StrEnum):
 
 
 class AuditTargetType(StrEnum):
+    PAYMENT = "PAYMENT"
     AGREEMENT = "AGREEMENT"
     NEGOTIATION = "NEGOTIATION"
     POLICY_VERSION = "POLICY_VERSION"
@@ -127,6 +141,8 @@ def valid_result(action: AuditAction, outcome: AuditOutcome, reason: AuditReason
             or (outcome == AuditOutcome.FAILURE and reason == AuditReason.PERSISTENCE_FAILURE)
         )
     consumer_actions = {
+        AuditAction.PAYMENT_RESERVE,
+        AuditAction.PAYMENT_READ,
         AuditAction.AGREEMENT_TERMS,
         AuditAction.AGREEMENT_ACCEPT,
         AuditAction.AGREEMENT_CREATE,

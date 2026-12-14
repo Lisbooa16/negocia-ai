@@ -49,7 +49,7 @@ def command():
 
 def result(cmd):
     return ChargeResult(
-        "external",
+        f"external:{cmd.charge_id}",
         cmd.external_reference,
         cmd.configuration.account,
         ChargeStatus.PENDING,
@@ -135,3 +135,171 @@ def test_tolerance_boundary_and_leap_year(inclusive, expected):
     )
     assert policy.overdue(date(2024, 2, 28), date(2024, 2, 29)) is expected
     assert policy.overdue(date(2024, 2, 28), date(2024, 3, 1))
+
+
+def aggregate():
+    from modules.payments.domain.contracts import PaymentCharge
+
+    cmd = command()
+    now = datetime.now(UTC)
+    return PaymentCharge(
+        cmd.charge_id,
+        cmd.configuration.tenant_id,
+        uuid4(),
+        cmd.configuration.creditor_id,
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        cmd.configuration.id,
+        cmd.amount,
+        ChargeStatus.CREATING,
+        1,
+        now,
+        now,
+    )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"id": "untyped"},
+        {"version": 0},
+        {"version": True},
+        {"amount": Money.from_cents(0)},
+        {"status": "PENDING"},
+        {"updated_at": datetime(2020, 1, 1, tzinfo=UTC)},
+        {"created_at": datetime(2026, 1, 1)},
+    ],
+)
+def test_charge_entity_rejects_invalid_identity_money_and_clock(changes):
+    with pytest.raises(PaymentError):
+        replace(aggregate(), **changes)
+
+
+@pytest.mark.parametrize("expected", [True, 0, 2])
+def test_charge_entity_versions_are_strict(expected):
+    with pytest.raises(PaymentError, match="charge_version_conflict"):
+        aggregate().advance(ChargeStatus.PENDING, expected, datetime.now(UTC))
+
+
+def test_charge_entity_clock_cannot_regress():
+    entity = aggregate()
+    with pytest.raises(PaymentError, match="invalid_charge_clock"):
+        entity.advance(ChargeStatus.PENDING, 1, entity.updated_at - timedelta(seconds=1))
+    with pytest.raises(PaymentError, match="invalid_charge_state"):
+        transition("CONFIRMED", ChargeStatus.PENDING)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"configuration_id": "untyped"},
+        {"kind": "UNKNOWN"},
+        {"amount_cents": True},
+        {"amount_cents": -1},
+        {"currency": "brl"},
+        {"external_transaction_id": ""},
+        {"occurred_at": datetime(2026, 1, 1)},
+    ],
+)
+def test_financial_evidence_requires_normalized_types(changes):
+    from modules.payments.domain.contracts import EventKind, VerifiedEvent
+
+    event = VerifiedEvent(
+        uuid4(),
+        "event",
+        "transaction",
+        "charge",
+        "reference",
+        "account",
+        EventKind.CONFIRMED,
+        126,
+        "BRL",
+        datetime.now(UTC),
+        "evidence",
+    )
+    with pytest.raises(PaymentError):
+        replace(event, **changes)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"version": 0},
+        {"version": True},
+        {"operational": False},
+        {"expiration_seconds": 0},
+        {"expiration_seconds": 86401},
+        {"provider": "https://untrusted"},
+        {"credential_reference": "raw-secret"},
+        {"capabilities": None},
+    ],
+)
+def test_invalid_configuration_rejected(change):
+    config = replace(command().configuration, **change)
+    with pytest.raises(PaymentError):
+        config.validate(config.tenant_id, config.creditor_id)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"charge_id": "untyped"},
+        {"amount": Money.from_cents(0)},
+        {"external_reference": "invalid ref"},
+        {"expires_at": datetime(2026, 1, 1)},
+    ],
+)
+def test_invalid_command(change):
+    with pytest.raises(PaymentError):
+        replace(command(), **change)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"effective_until": date(2023, 12, 31)},
+        {"grace_days": -1},
+        {"grace_days": True},
+        {"inclusive": 1},
+        {"approved_by": "untrusted approval"},
+    ],
+)
+def test_invalid_tolerance(change):
+    rule = TolerancePolicy(
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        "approval",
+        date(2024, 1, 1),
+        date(2024, 12, 31),
+        0,
+        False,
+    )
+    with pytest.raises(PaymentError):
+        replace(rule, **change).overdue(date(2024, 2, 28), date(2024, 3, 1))
+
+
+@pytest.mark.parametrize("before,after", [(a, b) for a in ChargeStatus for b in ChargeStatus])
+def test_charge_transition_matrix(before, after):
+    allowed = {
+        "CREATING": set(ChargeStatus),
+        "UNKNOWN": set(ChargeStatus) - {ChargeStatus.CREATING},
+        "PENDING": {
+            ChargeStatus.PENDING,
+            ChargeStatus.UNKNOWN,
+            ChargeStatus.CONFIRMED,
+            ChargeStatus.EXPIRED,
+            ChargeStatus.CANCELLED,
+        },
+        "CONFIRMED": {ChargeStatus.CONFIRMED},
+        "EXPIRED": {ChargeStatus.EXPIRED, ChargeStatus.CONFIRMED},
+        "FAILED": {ChargeStatus.FAILED, ChargeStatus.CONFIRMED},
+        "CANCELLED": {ChargeStatus.CANCELLED, ChargeStatus.CONFIRMED},
+    }
+    if after in allowed[before]:
+        assert transition(before, after) is after
+    else:
+        with pytest.raises(PaymentError):
+            transition(before, after)

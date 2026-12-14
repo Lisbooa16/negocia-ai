@@ -1,6 +1,6 @@
 """Provider-neutral financial boundaries. No provider API or signing scheme is assumed."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 from re import fullmatch
@@ -66,6 +66,60 @@ def transition(before: ChargeStatus, after: ChargeStatus) -> ChargeStatus:
     return after
 
 
+@dataclass(frozen=True, slots=True)
+class PaymentCharge:
+    id: UUID
+    tenant_id: UUID
+    customer_id: UUID
+    creditor_id: UUID
+    debt_id: UUID
+    agreement_id: UUID
+    installment_id: UUID
+    configuration_id: UUID
+    amount: Money = field(repr=False)
+    status: ChargeStatus
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+    def __post_init__(self) -> None:
+        if (
+            any(
+                type(getattr(self, name)) is not UUID
+                for name in (
+                    "id",
+                    "tenant_id",
+                    "customer_id",
+                    "creditor_id",
+                    "debt_id",
+                    "agreement_id",
+                    "installment_id",
+                    "configuration_id",
+                )
+            )
+            or type(self.amount) is not Money
+            or self.amount.cents <= 0
+            or not isinstance(self.status, ChargeStatus)
+            or type(self.version) is not int
+            or self.version < 1
+        ):
+            raise PaymentError("invalid_charge")
+        instant(self.created_at)
+        instant(self.updated_at)
+        if self.updated_at < self.created_at:
+            raise PaymentError("invalid_charge_clock")
+
+    def advance(self, target: ChargeStatus, expected: int, now: datetime) -> "PaymentCharge":
+        instant(now)
+        if type(expected) is not int or self.version != expected:
+            raise PaymentError("charge_version_conflict", 409)
+        if now < self.updated_at:
+            raise PaymentError("invalid_charge_clock")
+        return replace(
+            self, status=transition(self.status, target), version=self.version + 1, updated_at=now
+        )
+
+
 def identifier(value: str) -> None:
     if type(value) is not str or not fullmatch(r"[A-Za-z0-9_.:-]{1,160}", value):
         raise PaymentError("invalid_provider_identifier")
@@ -125,6 +179,9 @@ class FinancialConfiguration:
             self.webhook_secret_reference,
         ):
             identifier(value)
+        for reference in (self.credential_reference, self.webhook_secret_reference):
+            if not fullmatch(r"env:[A-Z][A-Z0-9_]{1,100}", reference):
+                raise GatewayError(GatewayFailure.CONFIGURATION)
         if type(self.capabilities) is not Capabilities:
             raise GatewayError(GatewayFailure.CONFIGURATION)
         self.capabilities.require()
