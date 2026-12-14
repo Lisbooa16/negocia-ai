@@ -129,7 +129,9 @@ class DjangoOverdue:
                 .exists()
                 or PaymentAllocation.objects.filter(installment_id=state.installment_id).exists()
                 or PaymentReconciliation.objects.filter(
-                    charge_id__in=charges.values("id"), status__in=["DIVERGENT", "PENDING"]
+                    tenant_id=tenant.id,
+                    charge_id__in=charges.values("id"),
+                    status__in=["DIVERGENT", "PENDING"],
                 ).exists()
             ):
                 return "RECONCILIATION_REQUIRED"

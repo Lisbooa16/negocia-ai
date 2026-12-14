@@ -94,7 +94,8 @@ class PaymentCharge(Scoped):
 
     class Meta:
         indexes: ClassVar = [
-            models.Index(fields=["next_attempt_at", "id"], name="pay_charge_work_idx")
+            models.Index(fields=["next_attempt_at", "id"], name="pay_charge_work_idx"),
+            models.Index(fields=["tenant_id", "agreement_id"], name="pay_charge_agreement_idx"),
         ]
         constraints: ClassVar = [
             models.UniqueConstraint(
@@ -231,6 +232,9 @@ class PaymentAllocation(Scoped):
     created_at = models.DateTimeField()
 
     class Meta:
+        indexes: ClassVar = [
+            models.Index(fields=["tenant_id", "agreement_id"], name="pay_allocation_agreement_idx")
+        ]
         constraints: ClassVar = [
             models.UniqueConstraint(fields=["tenant_id", "id"], name="pay_allocation_scope")
         ]
@@ -245,6 +249,9 @@ class PaymentReconciliation(Scoped):
     created_at = models.DateTimeField()
 
     class Meta:
+        indexes: ClassVar = [
+            models.Index(fields=["tenant_id", "charge_id", "status"], name="pay_recon_charge_idx")
+        ]
         constraints: ClassVar = [
             models.UniqueConstraint(
                 fields=["event_id", "transaction_id", "status"], name="pay_reconciliation_identity"
@@ -290,7 +297,10 @@ class InstallmentPaymentState(Scoped):
 
     class Meta:
         indexes: ClassVar = [
-            models.Index(fields=["status", "due_date", "id"], name="pay_overdue_candidates")
+            models.Index(fields=["status", "due_date", "id"], name="pay_overdue_candidates"),
+            models.Index(
+                fields=["tenant_id", "agreement_id", "status"], name="pay_state_agreement_idx"
+            ),
         ]
         constraints: ClassVar = [
             models.CheckConstraint(
@@ -382,7 +392,9 @@ class OutboxDelivery(Scoped):
 
     class Meta:
         indexes: ClassVar = [
-            models.Index(fields=["status", "next_attempt_at", "id"], name="pay_delivery_work_idx")
+            models.Index(
+                fields=["origin", "status", "next_attempt_at", "id"], name="pay_delivery_work_idx"
+            )
         ]
         constraints: ClassVar = [
             models.UniqueConstraint(fields=["origin", "event_id"], name="pay_delivery_identity"),

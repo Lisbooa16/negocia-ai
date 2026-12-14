@@ -156,6 +156,7 @@ def eligible(agreement, installment):
         raise PaymentError("installment_paid", 409)
     if (
         PaymentReconciliation.objects.filter(
+            tenant_id=agreement.tenant_id,
             charge_id__in=PaymentCharge.objects.filter(
                 tenant_id=agreement.tenant_id, installment_id=installment.id
             ).values("id"),

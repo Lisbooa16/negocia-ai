@@ -87,6 +87,7 @@ class PersistedPaymentAuthority:
             tenant_id=tenant_id, agreement_id=agreement_id
         ).count()
         divergent = PaymentReconciliation.objects.filter(
+            tenant_id=tenant_id,
             charge_id__in=PaymentCharge.objects.filter(
                 tenant_id=tenant_id, agreement_id=agreement_id
             ).values("id"),
@@ -342,7 +343,7 @@ class DjangoPaymentInbox:
             elif (
                 not reason
                 and PaymentReconciliation.objects.filter(
-                    charge_id=charge.id, status="DIVERGENT"
+                    tenant_id=tenant.id, charge_id=charge.id, status="DIVERGENT"
                 ).exists()
             ):
                 reason = "UNRESOLVED_DIVERGENCE"
