@@ -93,7 +93,7 @@ class PersistedPaymentAuthority:
             ).values("id"),
             status="DIVERGENT",
         ).exists()
-        from modules.payments.infrastructure.overdue import consolidated
+        from modules.payments.infrastructure.overdue import consolidated, policy_for
 
         if (
             total == 0
@@ -120,6 +120,7 @@ class PersistedPaymentAuthority:
             self.evidence_id,
             now,
             True,
+            policy_for(agreement).version if target is not AgreementStatus.SETTLED else None,
         )
 
 

@@ -44,9 +44,11 @@ def test_partial_agreement_without_rule_does_not_activate_and_cannot_charge_paid
 
 
 def test_regularization_only_after_last_overdue_obligation(world):
+    from modules.agreements.infrastructure.django.models import AgreementEvent
+
     _, actor, aid, installment, config, _, charges = arrange(world, mode="INSTALLMENTS")
     initialize_states(actor, aid)
-    approve(config, aid)
+    policy = approve(config, aid)
     now = after_due(installment)
     assert (
         DjangoOverdue(lambda: now).process(
@@ -59,6 +61,10 @@ def test_regularization_only_after_last_overdue_obligation(world):
     inbox = DjangoPaymentInbox(lambda: now + timedelta(seconds=2))
     inbox.process(inbox.receive(event_for(PaymentCharge.objects.get(), config)))
     assert Agreement.objects.get().status == "ACTIVE"
+    assert (
+        AgreementEvent.objects.filter(agreement_id=aid).latest("sequence").rule_version
+        == policy.rule_version
+    )
 
 
 @pytest.mark.parametrize("kind", [EventKind.EXPIRED, EventKind.CANCELLED, EventKind.PENDING])
