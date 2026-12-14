@@ -76,19 +76,18 @@ def test_counter_supersedes_without_mutating_original(world, settings):
     assert repo.handoff(actor, session.id, counter["session_version"], uuid4())["requested"]
 
 
-def test_default_gate_blocks_initial_without_financial_records(world):
-    from modules.negotiation.domain.session import NegotiationError
-
+def test_default_gate_generates_only_after_real_absence_confirmed(world):
     tenant, _, customer, *_ = world
     row = debt(tenant, customer)
     published_policy(row)
     actor = context(tenant, customer)
     session = StartNegotiation(DjangoSessionRepository()).execute(actor, row.id, uuid4()).session
-    with pytest.raises(NegotiationError, match="agreement_check_unavailable"):
-        GenerateInitialOffer(DjangoOfferRepository()).execute(
-            actor, GenerateInitialCommand(session.id, 1, uuid4())
-        )
-    assert not OfferRevision.objects.exists()
+    result = GenerateInitialOffer(DjangoOfferRepository()).execute(
+        actor, GenerateInitialCommand(session.id, 1, uuid4())
+    )
+    assert result["status"] == "CURRENT"
+    assert OfferRevision.objects.count() == 1
+    assert OfferOption.objects.count() == 2
 
 
 def test_no_feasible_initial_replay_audited_without_new_events(world):

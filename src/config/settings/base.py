@@ -11,6 +11,7 @@ env = environ.Env()
 
 DEBUG = False
 INSTALLED_APPS = [
+    "modules.agreements.infrastructure.django.apps.AgreementsConfig",
     "modules.negotiation.infrastructure.django.apps.NegotiationConfig",
     "modules.policy.infrastructure.django.apps.PolicyConfig",
     "modules.consumer_access.infrastructure.django.apps.ConsumerAccessConfig",

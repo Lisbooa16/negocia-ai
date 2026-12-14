@@ -1,5 +1,40 @@
 # Negocia AI
 
+## Agreement Management — NEG-7
+
+Formalização interna atômica da opção corrente: consentimento explícito com
+hash SHA-256 dos termos v1, acordo PENDING_PAYMENT, cronograma copiado do snapshot,
+histórico, idempotência PostgreSQL, auditoria e AgreementCreated na outbox durável.
+Exato, pagável e ajuste assinado são preservados sem nova conversão monetária.
+Aplicar todas as migrations antes de servir. O gate do NEG-6 consulta acordos reais;
+PENDING_PAYMENT/ACTIVE/OVERDUE impedem nova formalização para a mesma dívida.
+
+Rotas sob `/api/v1/consumer/`:
+
+- `GET negotiations/{session_id}/offers/{revision_id}/options/{option_id}/terms/`.
+- `POST negotiations/{session_id}/accept/`, com CSRF e `Idempotency-Key` UUID.
+- `GET agreements/{agreement_id}/` e `GET agreements/{agreement_id}/receipt/`.
+
+O aceite recebe somente `expected_session_version`, `offer_revision_id`,
+`offer_option_id`, `terms_schema_version`, `terms_hash` e `accepted: true`.
+Campos financeiros, canal e identidade não são aceitos no payload. Replay com
+credencial válida devolve o acordo original e é auditado. O comprovante JSON
+imutável continua acessível ao titular após encerramento da dívida e mudanças de
+política, sem enfraquecer a visibilidade OPEN das APIs de dívidas.
+
+O acesso público continua **bloqueado pelo NEG-25**. O serviço interno de ciclo de
+vida exige autoridade/fatos confiáveis e sua composição padrão recusa transições.
+Não há gateway, Pix, baixa, pagamento fictício, dispatcher da outbox, PDF ou
+assinatura digital. NEG-8 e regras comerciais pendentes continuam necessários.
+Não reverter as migrations após existirem acordos reais ou novos eventos de
+auditoria; preservar o schema e os registros no rollback operacional.
+
+Detalhes: [entrega NEG-7](docs/NEG-7-entrega.md) e
+[ADR-026](docs/adr/ADR-026-atomic-agreement-management.md).
+Correções de payload, histórico de regras, lookup e cobertura:
+[revisão PR #26](docs/NEG-7-revisao-PR26.md). A migration 0005 exige versão de regra
+em quebra/cancelamento e não pode ser revertida se isso descartar versões registradas.
+
 ## Negotiation Engine — NEG-6 (em validação)
 
 Sessões persistentes, elegibilidade, ofertas iniciais, contrapropostas, estados,
@@ -20,8 +55,9 @@ Comandos exigem CSRF e, salvo avaliação de elegibilidade, `Idempotency-Key` UU
 Staff consulta somente histórico em
 `/api/v1/tenants/{tenant_id}/negotiations/{id}/history/`, com permissão explícita.
 
-Acesso público permanece bloqueado pelo NEG-25. O gate de acordos de produção
-retorna UNAVAILABLE até fonte real do NEG-46; não há aceite, acordo ou pagamento.
+Acesso público permanece bloqueado pelo NEG-25. O gate de acordos usa a fonte
+PostgreSQL do NEG-7 e falha fechado quando não consegue validar o estado.
+Aceite e acordos internos são descritos acima; pagamentos dependem do NEG-8.
 Detalhes, evidências e critérios ainda pendentes:
 [relatório NEG-6](docs/NEG-6-entrega.md) e [ADR-025](docs/adr/ADR-025-negotiation-engine.md).
 

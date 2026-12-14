@@ -86,8 +86,8 @@ def test_reserved_states_cannot_be_inserted_even_through_sql(world, status):
     with pytest.raises(IntegrityError) as error, transaction.atomic():
         NegotiationSession.objects.create(**values)
     assert error.value.__cause__.sqlstate == "23514"
-    # Both independent checks reject reserved states. PostgreSQL evaluates the
-    # projection check first by constraint name; verify the runtime guard exists too.
+    # NEG-7 permits formalization only with a revision and a complete agreement.
+    # This incomplete projection is rejected; the runtime catalog remains validated.
     assert error.value.__cause__.diag.constraint_name == "neg_session_offer_projection"
     with connection.cursor() as cursor:
         cursor.execute(
