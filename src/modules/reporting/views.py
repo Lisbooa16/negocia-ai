@@ -74,6 +74,11 @@ class RecoveryCurrency(serializers.Serializer):
     amount = serializers.CharField()
 
 
+class PendingCorrelation(serializers.Serializer):
+    decisions = serializers.IntegerField()
+    affected_transactions = serializers.IntegerField()
+
+
 class RecoveryResponse(serializers.Serializer):
     metrics_version = serializers.IntegerField()
     as_of = serializers.DateTimeField()
@@ -83,6 +88,7 @@ class RecoveryResponse(serializers.Serializer):
     received_by_currency = RecoveryCurrency(many=True)
     current_agreement_states = RecoveryState(many=True)
     divergences = RecoveryDivergence(many=True)
+    pending_correlation = PendingCorrelation(allow_null=True)
     series = RecoveryDay(many=True)
     availability = serializers.DictField(child=serializers.CharField())
 

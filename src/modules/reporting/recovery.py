@@ -127,6 +127,19 @@ def recovery(context, filters):
             )
             .order_by("reason")
         ),
+        "pending_correlation": (
+            PaymentReconciliation.objects.filter(
+                tenant_id=tenant,
+                status="PENDING",
+                reason="UNKNOWN_CHARGE",
+                created_at__gte=start,
+                created_at__lt=end,
+            ).aggregate(
+                decisions=Count("id"), affected_transactions=Count("transaction_id", distinct=True)
+            )
+            if "creditor_id" not in filters and "portfolio_id" not in filters
+            else None
+        ),
         "series": [series[day] for day in sorted(series)],
         "availability": {
             "net_recovery": "unavailable: reversal amount is not authoritative",

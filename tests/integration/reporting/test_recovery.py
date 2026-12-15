@@ -168,3 +168,58 @@ def test_received_and_allocated_use_different_temporal_cohorts(world, monkeypatc
     metrics = result.json()["metrics"]
     assert metrics["agreed_amount"] == metrics["gross_received_amount"] == "0.00"
     assert metrics["gross_allocated_amount"] == format(charge.amount, ".2f")
+
+
+def test_reporting_quota_is_real_and_returns_retry_after(world):
+    if connection.vendor != "postgresql":
+        pytest.skip("PostgreSQL report required")
+    client = staff(world[0])
+    for _ in range(30):
+        assert client.get(path(world[0])).status_code == 200
+    limited = client.get(path(world[0]))
+    assert limited.status_code == 429 and int(limited["Retry-After"]) > 0
+    assert "metrics" not in limited.json()
+
+
+def test_reporting_redis_outage_does_not_turn_into_zero(world, settings):
+    if connection.vendor != "postgresql":
+        pytest.skip("PostgreSQL report required")
+    settings.LOGIN_REDIS_URL = "redis://127.0.0.1:1/0"
+    response = staff(world[0]).get(path(world[0]))
+    assert response.status_code == 503
+    assert "metrics" not in response.json()
+
+
+def test_mandatory_reporting_audit_failure_releases_no_metrics(world, monkeypatch):
+    from modules.audit.domain.exceptions import AuditUnavailableError
+
+    if connection.vendor != "postgresql":
+        pytest.skip("PostgreSQL report required")
+
+    def fail(*args, **kwargs):
+        raise AuditUnavailableError()
+
+    monkeypatch.setattr("modules.reporting.views.record", fail)
+    response = staff(world[0]).get(path(world[0]))
+    assert response.status_code == 503 and "metrics" not in response.json()
+
+
+def test_uncorrelated_fact_is_visible_only_in_tenant_population(world):
+    if connection.vendor != "postgresql":
+        pytest.skip("PostgreSQL financial invariants required")
+    _, actor, aid, installment, config, _, charges = arrange(world)
+    charges.create(actor, aid, installment.id, uuid4())
+    charge = PaymentCharge.objects.get()
+    inbox = DjangoPaymentInbox()
+    unmatched = replace(
+        event_for(charge, config), external_reference=uuid4().hex, external_charge_id=uuid4().hex
+    )
+    inbox.process(inbox.receive(unmatched))
+    client = staff(world[0])
+    result = client.get(path(world[0])).json()
+    assert result["pending_correlation"] == {"decisions": 1, "affected_transactions": 1}
+    assert result["metrics"]["gross_received_amount"] == format(charge.amount, ".2f")
+    assert result["metrics"]["gross_allocated_amount"] == "0.00"
+    scoped = client.get(path(world[0]) + f"&creditor_id={charge.creditor_id}").json()
+    assert scoped["pending_correlation"] is None
+    assert scoped["metrics"]["gross_received_amount"] == "0.00"

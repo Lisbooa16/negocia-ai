@@ -25,10 +25,15 @@ def consume(user_id, tenant_id):
             settings.LOGIN_REDIS_URL, socket_timeout=2, socket_connect_timeout=2
         )
         try:
-            count, ttl = client.eval(script, 1, f"negocia:reporting:v1:{digest}")
+            result = client.eval(script, 1, f"negocia:reporting:v1:{digest}")
         finally:
             client.close()
     except (RedisError, ValueError):
         raise ReportingUnavailable() from None
+    if not isinstance(result, (list, tuple)) or len(result) != 2:
+        raise ReportingUnavailable()
+    count, ttl = result
+    if type(count) is not int or type(ttl) is not int or count < 1 or not 0 <= ttl <= 60:
+        raise ReportingUnavailable()
     if count > 30:
         raise Throttled(wait=max(1, ttl))
