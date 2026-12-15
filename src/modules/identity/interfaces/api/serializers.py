@@ -36,6 +36,15 @@ class MeResponse(serializers.Serializer):
     memberships = MembershipResponse(many=True)
 
 
+class ContextMembershipResponse(MembershipResponse):
+    permissions = serializers.ListField(child=serializers.CharField())
+
+
+class ContextResponse(serializers.Serializer):
+    username = serializers.CharField()
+    memberships = ContextMembershipResponse(many=True)
+
+
 class ErrorResponse(serializers.Serializer):
     code = serializers.CharField()
     detail = serializers.CharField()

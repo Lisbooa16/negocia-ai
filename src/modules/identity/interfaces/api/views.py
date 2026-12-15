@@ -152,3 +152,33 @@ class MeView(APIView):
         return Response(
             MeResponse({"username": request.user.username, "memberships": memberships}).data
         )
+
+
+@method_decorator(never_cache, name="dispatch")
+class ContextView(APIView):
+    """Effective UI capabilities; resource APIs still authorize every operation."""
+
+    from .serializers import ContextResponse
+
+    @extend_schema(responses={200: ContextResponse, 403: ERROR_RESPONSES[403]})
+    def get(self, request):
+        from modules.identity.domain.permissions import ROLE_PERMISSIONS
+
+        from .serializers import ContextResponse
+
+        memberships = DjangoMembershipRepository().list_active(request.user.pk)
+        rows = [
+            {
+                "tenant_id": row.tenant_id,
+                "tenant_name": row.tenant_name,
+                "role": row.role,
+                "permissions": sorted(ROLE_PERMISSIONS.get(row.role, ())),
+            }
+            for row in memberships
+        ]
+        response = Response(
+            ContextResponse({"username": request.user.username, "memberships": rows}).data
+        )
+        response["Cache-Control"] = "no-store, private"
+        patch_vary_headers(response, ("Cookie",))
+        return response

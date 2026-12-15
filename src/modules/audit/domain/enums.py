@@ -16,6 +16,7 @@ class AuditActorKind(StrEnum):
 
 
 class AuditAction(StrEnum):
+    DASHBOARD_READ = "dashboard.recovery.read"
     PAYMENT_PROJECTION = "payment.projection.initialize"
     PAYMENT_RESERVE = "payment.charge.reserve"
     PAYMENT_CREATE = "payment.charge.create"
