@@ -1,5 +1,39 @@
 # Negocia AI
 
+## Payment Management — NEG-8
+
+Infraestrutura local para cobrança Pix independente de provedor, reserva idempotente
+PostgreSQL, recuperação de timeout/crash, inbox autenticada por port, fatos financeiros
+append-only, conciliação/alocação exata e projeção de parcelas separada do cronograma.
+AgreementLifecycle usa evidência persistida; quitação grava um hold que impede nova
+negociação até reconciliação autorizada do saldo original. A dívida não é baixada.
+
+**Pix real, webhook de fornecedor, conta comercial e publicação externa permanecem
+indisponíveis.** O fornecedor e as regras comerciais exigem aprovação/homologação;
+NEG-25 continua fechado. Fakes existem exclusivamente nos testes. Não habilitar
+emissão real substituindo adapters por simulações.
+
+Aplicar todas as migrations antes de servir. Comandos internos limitados:
+
+```sh
+uv run python manage.py recover_payments projections --limit 100
+uv run python manage.py recover_payments charges --limit 100
+uv run python manage.py recover_payments transactions --limit 100
+uv run python manage.py recover_payments inbox --limit 100
+uv run python manage.py process_overdue_installments --limit 100
+uv run python manage.py dispatch_payment_events --origin PAYMENTS --limit 100
+```
+
+Usar settings/ambiente dedicado e cursores conforme o [runbook](docs/NEG-8-runbook.md).
+Sem tolerância versionada aprovada, não há classificação de atraso por padrão.
+Não reverter schema financeiro após existirem fatos/configurações/evidências.
+Contrato, testes, métricas e limitações: [NEG-8](docs/NEG-8-entrega.md) e
+[ADR-027](docs/adr/ADR-027-recoverable-payment-management.md).
+
+Benchmarks sintéticos e corridas adicionais podem ser executados explicitamente com
+`uv run pytest docs/benchmarks -q -s`, usando PostgreSQL/Redis dedicados pelas variáveis
+TEST_DATABASE_URL/TEST_REDIS_URL. Não são SLA nem prova de gateway real.
+
 ## Agreement Management — NEG-7
 
 Formalização interna atômica da opção corrente: consentimento explícito com
@@ -24,8 +58,8 @@ política, sem enfraquecer a visibilidade OPEN das APIs de dívidas.
 
 O acesso público continua **bloqueado pelo NEG-25**. O serviço interno de ciclo de
 vida exige autoridade/fatos confiáveis e sua composição padrão recusa transições.
-Não há gateway, Pix, baixa, pagamento fictício, dispatcher da outbox, PDF ou
-assinatura digital. NEG-8 e regras comerciais pendentes continuam necessários.
+A entrega original do NEG-7 não incluía pagamentos; a infraestrutura local NEG-8
+está descrita acima. Pix real, baixa, PDF e assinatura digital continuam indisponíveis.
 Não reverter as migrations após existirem acordos reais ou novos eventos de
 auditoria; preservar o schema e os registros no rollback operacional.
 
