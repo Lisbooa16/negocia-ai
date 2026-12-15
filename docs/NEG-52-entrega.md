@@ -30,3 +30,7 @@ Resultados completos no [relatório NEG-8](NEG-8-entrega.md); operação no
 Review PR #27: validação de identidade comum a todos os eventos, pagamento final
 preservado mesmo com divergência anterior e consulta financeira independente com
 retomada auditada. Evidências no [relatório de correções](NEG-8-PR27-correcoes.md).
+
+Segunda revisão: reavaliação persistente por acordo e worker `consolidations`
+recuperam quitação após encerramento da pendência, com hold atômico e backfill dos
+acordos antigos integralmente alocados. Ver [segunda revisão](NEG-8-PR27-segunda-revisao.md).

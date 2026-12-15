@@ -21,6 +21,7 @@ python manage.py recover_payments projections --limit 100
 python manage.py recover_payments charges --limit 100
 python manage.py recover_payments transactions --limit 100
 python manage.py recover_payments inbox --limit 100
+python manage.py recover_payments consolidations --limit 100
 python manage.py process_overdue_installments --limit 100
 python manage.py dispatch_payment_events --origin PAYMENTS --limit 100
 ```
@@ -38,6 +39,19 @@ ou loop infinito embutido. A plataforma decide frequência e orçamento de carga
 `inbox` processa evidência já persistida. `dispatch_payment_events` separa preparação,
 publicação e finalização; por padrão o destino externo é indisponível. A publicação
 real exigirá consumidor deduplicado pelo ID original. Não usar on_commit como fila.
+
+`consolidations` reavalia PaymentConsolidationWork usando alocações persistidas.
+Incluir essa passagem no agendamento operacional, além da inbox e dos vencimentos.
+Pagamento exato e encerramento de evento relevante persistem a intenção no mesmo
+commit. O worker revalida evidências e cria SettlementHold junto da transição,
+auditoria e outbox. Reexecução é idempotente, sem exigir novo pagamento.
+Pendência, divergência ou regra indisponível mantêm o trabalho PENDING, com motivo
+e próxima avaliação em 60 segundos; não consomem orçamento de emissão/consulta.
+Cada comando continua limitado por página/cursor, sem loop infinito ou rede.
+Tenant suspenso adia a avaliação. Falha de banco/auditoria reverte a tentativa e
+mantém o trabalho persistido para a passagem seguinte. Não editar status por SQL.
+A migration 0016 também enfileira acordos antigos não terminais com todas as
+obrigações alocadas; ela não altera estado financeiro nem autoriza quitação sozinha.
 
 ## Cobrança CREATING/UNKNOWN e timeout
 

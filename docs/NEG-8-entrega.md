@@ -8,6 +8,7 @@ merge, mudança de status ou sprint. Documentação por card: [50](NEG-50-entreg
 [51](NEG-51-entrega.md), [52](NEG-52-entrega.md), [53](NEG-53-entrega.md).
 
 Correções posteriores ao review da PR #27: [relatório de correções](NEG-8-PR27-correcoes.md).
+Segunda revisão: [consolidação durável e teste intermitente](NEG-8-PR27-segunda-revisao.md).
 As métricas abaixo descrevem a entrega original `95323f5`; os resultados da revisão
 estão separados nesse relatório.
 

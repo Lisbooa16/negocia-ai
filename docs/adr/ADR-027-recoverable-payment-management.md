@@ -171,6 +171,22 @@ preserva schema e histórico e usa correções para frente.
 
 ## Operação e limites
 
+Após a segunda revisão, PaymentConsolidationWork registra uma intenção durável e
+única por acordo. Pagamentos exatos tentam consolidar imediatamente; encerramento
+de evento relevante reenfileira a avaliação no mesmo commit da inbox. O comando
+recover_payments consolidations retoma trabalhos pendentes por página/cursor sob
+Tenant-first, com revalidação de alocações, pendências, divergências e tolerância.
+Não realiza rede. Falhas preservam o trabalho; bloqueios explícitos reagendam para
+60 segundos. A migration 0016 enfileira acordos antigos integralmente alocados.
+
+Transições continuam exclusivas de AgreementLifecycle e PersistedPaymentAuthority.
+A chave técnica da transição deriva de acordo/versão/alvo; a evidência continua
+sendo uma alocação real, permitindo reavaliar com a mesma evidência sem reutilizar
+incorretamente uma chave de comando anterior. Quitação, hold, auditoria, evento e
+conclusão do trabalho são atômicos. Terminais não reabrem, e reexecução não duplica
+quitação/hold. Identidade do trabalho tem FK composta e guard imutável; reversão que
+perderia trabalho persistido é recusada. Não há endpoint público de consolidação.
+
 Não há scheduler/broker existente a reutilizar. Comandos internos limitados e
 recuperáveis permitem integração futura com cron, systemd timer ou scheduler da
 plataforma, sem introduzir Celery. Retomar cursores por fluxo; reiniciar varredura
