@@ -35,7 +35,6 @@ from modules.payments.infrastructure.django.models import (
     PaymentEvent,
     PaymentOutbox,
     PaymentReconciliation,
-    PaymentWebhookEvent,
 )
 from modules.payments.infrastructure.gateways import UnavailablePaymentGateway
 from modules.shared.domain.currency import Currency
@@ -147,6 +146,8 @@ def initialize(agreement):
 
 
 def eligible(agreement, installment):
+    from modules.payments.infrastructure.integrity import pending_receipts
+
     if agreement.status not in {"PENDING_PAYMENT", "ACTIVE", "OVERDUE"}:
         raise PaymentError("agreement_terminal", 409)
     state = InstallmentPaymentState.objects.get(
@@ -154,18 +155,13 @@ def eligible(agreement, installment):
     )
     if state.status == "PAID":
         raise PaymentError("installment_paid", 409)
-    if (
-        PaymentReconciliation.objects.filter(
-            tenant_id=agreement.tenant_id,
-            charge_id__in=PaymentCharge.objects.filter(
-                tenant_id=agreement.tenant_id, installment_id=installment.id
-            ).values("id"),
-            status__in=["DIVERGENT", "PENDING"],
-        ).exists()
-        or PaymentWebhookEvent.objects.filter(tenant_id=agreement.tenant_id)
-        .exclude(status="DONE")
-        .exists()
-    ):
+    if PaymentReconciliation.objects.filter(
+        tenant_id=agreement.tenant_id,
+        charge_id__in=PaymentCharge.objects.filter(
+            tenant_id=agreement.tenant_id, installment_id=installment.id
+        ).values("id"),
+        status__in=["DIVERGENT", "PENDING"],
+    ).exists() or pending_receipts(agreement, installment.id):
         raise PaymentError("financial_review_required", 409)
     if not Creditor.objects.filter(
         id=agreement.creditor_id, tenant_id=agreement.tenant_id, status="ACTIVE"

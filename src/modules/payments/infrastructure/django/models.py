@@ -129,6 +129,41 @@ class PaymentCharge(Scoped):
         ]
 
 
+class PaymentQueryRecovery(Scoped):
+    charge_id = models.UUIDField(unique=True)
+    attempts = models.PositiveIntegerField(default=0)
+    generation = models.PositiveIntegerField(default=1)
+    attempt_id = models.UUIDField(null=True)
+    lease_until = models.DateTimeField(null=True)
+    next_attempt_at = models.DateTimeField()
+    failure_code = models.CharField(max_length=32, default="")
+
+    class Meta:
+        indexes: ClassVar = [
+            models.Index(fields=["next_attempt_at", "id"], name="pay_query_work_idx")
+        ]
+        constraints: ClassVar = [
+            models.CheckConstraint(
+                condition=Q(attempts__lte=8, generation__gte=1), name="pay_query_budget"
+            )
+        ]
+
+
+class PaymentQueryResume(Scoped):
+    recovery_id = models.UUIDField()
+    generation = models.PositiveIntegerField()
+    authorization_reference = models.CharField(max_length=160)
+    operator_reference = models.CharField(max_length=160)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        constraints: ClassVar = [
+            models.UniqueConstraint(
+                fields=["recovery_id", "generation"], name="pay_query_resume_generation"
+            )
+        ]
+
+
 class PaymentCommand(Scoped):
     customer_id = models.UUIDField()
     installment_id = models.UUIDField()

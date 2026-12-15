@@ -41,7 +41,7 @@ class NetworkBoundaryGateway(FakePaymentGateway):
         return super().create_charge(command)
 
 
-def arrange(world, mode="CASH", gateway_mode="success"):
+def arrange(world, mode="CASH", gateway_mode="success", with_configuration=True):
     repo, actor, cmd, debt, *_ = setup(world, mode=mode)
     result = repo.accept(actor, cmd)
     agreement_id = UUID(result["id"])
@@ -52,19 +52,21 @@ def arrange(world, mode="CASH", gateway_mode="success"):
         provider="synthetic",
         account="synthetic-account",
     )
-    config = FinancialConfiguration.objects.create(
-        tenant_id=debt.tenant_id,
-        creditor_id=debt.creditor_id,
-        version=1,
-        provider="synthetic",
-        account="synthetic-account",
-        capabilities=asdict(Capabilities(*([True] * 8))),
-        operational=True,
-        credential_reference="env:SYNTHETIC",
-        webhook_secret_reference="env:SYNTHETIC_WEBHOOK",
-        expiration_seconds=600,
-        created_at=timezone.now(),
-    )
+    config = None
+    if with_configuration:
+        config = FinancialConfiguration.objects.create(
+            tenant_id=debt.tenant_id,
+            creditor_id=debt.creditor_id,
+            version=1,
+            provider="synthetic",
+            account="synthetic-account",
+            capabilities=asdict(Capabilities(*([True] * 8))),
+            operational=True,
+            credential_reference="env:SYNTHETIC",
+            webhook_secret_reference="env:SYNTHETIC_WEBHOOK",
+            expiration_seconds=600,
+            created_at=timezone.now(),
+        )
     gateway = NetworkBoundaryGateway(gateway_mode)
     charges = DjangoCharges(gateway, ApprovedTestPolicy())
     return repo, actor, agreement_id, installment, config, gateway, charges

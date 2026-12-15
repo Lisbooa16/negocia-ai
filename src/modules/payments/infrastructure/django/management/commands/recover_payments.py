@@ -4,14 +4,18 @@ from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, transaction
-from django.db.models import QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from modules.agreements.infrastructure.django.models import OutboxEvent
 from modules.audit.domain.exceptions import AuditUnavailableError
 from modules.payments.domain.contracts import PaymentError
 from modules.payments.infrastructure.charges import DjangoCharges
-from modules.payments.infrastructure.django.models import PaymentCharge, PaymentWebhookEvent
+from modules.payments.infrastructure.django.models import (
+    PaymentCharge,
+    PaymentQueryRecovery,
+    PaymentWebhookEvent,
+)
 from modules.payments.infrastructure.gateways import UnavailableTransactionReader
 from modules.payments.infrastructure.outbox import DjangoPaymentOutbox
 from modules.payments.infrastructure.reconciliation import DjangoPaymentInbox
@@ -42,6 +46,15 @@ class Command(BaseCommand):
         else:
             rows = PaymentWebhookEvent.objects.filter(
                 status="PENDING", attempts__lt=8, next_attempt_at__lte=timezone.now()
+            )
+        if kind == "transactions":
+            deferred = PaymentQueryRecovery.objects.filter(charge_id=OuterRef("id")).filter(
+                Q(attempts__gte=8)
+                | Q(next_attempt_at__gt=timezone.now())
+                | Q(lease_until__gt=timezone.now())
+            )
+            rows = PaymentCharge.objects.annotate(query_deferred=Exists(deferred)).filter(
+                query_deferred=False
             )
         if cursor:
             rows = rows.filter(id__gt=cursor)

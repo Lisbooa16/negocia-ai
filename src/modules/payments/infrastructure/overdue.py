@@ -16,11 +16,12 @@ from modules.payments.infrastructure.charges import audit, autocommit, emit, loc
 from modules.payments.infrastructure.django.models import (
     ApprovedTolerance,
     InstallmentPaymentState,
-    PaymentAllocation,
-    PaymentCharge,
     PaymentEvent,
-    PaymentReconciliation,
-    PaymentWebhookEvent,
+)
+from modules.payments.infrastructure.integrity import (
+    divergent_agreement,
+    installment_blocked,
+    pending_receipts,
 )
 from modules.tenancy.infrastructure.django.models import Tenant
 
@@ -44,22 +45,41 @@ def policy_for(agreement):
     )
 
 
-def consolidated(agreement, now):
+def consolidated(agreement, now, exclude_event_id=None):
     states = InstallmentPaymentState.objects.filter(
         tenant_id=agreement.tenant_id, agreement_id=agreement.id
     )
     if not states.exists():
         raise PaymentError("payment_projection_unavailable")
+    if divergent_agreement(agreement):
+        raise PaymentError("financial_review_required", 409)
     if not states.exclude(status="PAID").exists():
+        if pending_receipts(agreement, exclude_event_id=exclude_event_id):
+            raise PaymentError("financial_review_required", 409)
         return AgreementStatus.SETTLED
     rule = policy_for(agreement)
     business_date = now.astimezone(ZoneInfo(settings.BUSINESS_TIME_ZONE)).date()
     # At most 25 immutable contractual obligations; no financial history materialized.
-    if any(rule.overdue(s.due_date, business_date) for s in states.exclude(status="PAID")):
+    overdue, ambiguous = False, False
+    for state in states.exclude(status="PAID"):
+        outcome = effective_overdue(agreement, state, rule, business_date, exclude_event_id)
+        overdue = overdue or outcome == "OVERDUE"
+        ambiguous = ambiguous or outcome == "RECONCILIATION_REQUIRED"
+    if overdue:
         return AgreementStatus.OVERDUE
+    if ambiguous or pending_receipts(agreement, exclude_event_id=exclude_event_id):
+        raise PaymentError("financial_review_required", 409)
     if states.filter(status="PAID").exists():
         return AgreementStatus.ACTIVE
     return AgreementStatus.PENDING_PAYMENT
+
+
+def effective_overdue(agreement, state, rule, business_date, exclude_event_id=None):
+    if not rule.overdue(state.due_date, business_date):
+        return "NOT_DUE"
+    if installment_blocked(agreement, state.installment_id, exclude_event_id):
+        return "RECONCILIATION_REQUIRED"
+    return "OVERDUE"
 
 
 class OverdueAuthority:
@@ -117,24 +137,9 @@ class DjangoOverdue:
             rule = policy_for(agreement)
             now = self.clock()
             day = now.astimezone(ZoneInfo(settings.BUSINESS_TIME_ZONE)).date()
-            if not rule.overdue(state.due_date, day):
-                return "NOT_DUE"
-            charges = PaymentCharge.objects.filter(
-                tenant_id=tenant.id, installment_id=state.installment_id
-            )
-            if (
-                charges.filter(blocking=True).exists()
-                or PaymentWebhookEvent.objects.filter(tenant_id=tenant.id)
-                .exclude(status="DONE")
-                .exists()
-                or PaymentAllocation.objects.filter(installment_id=state.installment_id).exists()
-                or PaymentReconciliation.objects.filter(
-                    tenant_id=tenant.id,
-                    charge_id__in=charges.values("id"),
-                    status__in=["DIVERGENT", "PENDING"],
-                ).exists()
-            ):
-                return "RECONCILIATION_REQUIRED"
+            outcome = effective_overdue(agreement, state, rule, day)
+            if outcome != "OVERDUE":
+                return outcome
             state.status, state.rule_version = "OVERDUE", rule.version
             state.version += 1
             state.updated_at = now

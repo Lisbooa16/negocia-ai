@@ -39,6 +39,7 @@ from modules.payments.infrastructure.django.models import (
     InstallmentPaymentState,
     PaymentAllocation,
     PaymentCharge,
+    PaymentQueryRecovery,
     PaymentReconciliation,
     PaymentTransaction,
     PaymentWebhookEvent,
@@ -65,11 +66,27 @@ def decode(values):
     return VerifiedEvent(**values)
 
 
+def charge_identity_error(charge, config, event):
+    if (config.tenant_id, config.provider, config.account, config.creditor_id) != (
+        charge.tenant_id,
+        charge.provider,
+        charge.account,
+        charge.creditor_id,
+    ):
+        return "ACCOUNT_MISMATCH"
+    if event.external_reference != charge.external_reference or (
+        charge.external_id is not None and charge.external_id != event.external_charge_id
+    ):
+        return "CHARGE_IDENTITY_MISMATCH"
+    return ""
+
+
 class PersistedPaymentAuthority:
     """Authority derives evidence from persisted allocations and decisions, never requests."""
 
-    def __init__(self, evidence_id):
+    def __init__(self, evidence_id, event_id=None):
         self.evidence_id = evidence_id
+        self.event_id = event_id
 
     def authorize(self, tenant_id, agreement_id):
         if not PaymentAllocation.objects.filter(
@@ -98,7 +115,7 @@ class PersistedPaymentAuthority:
         if (
             total == 0
             or divergent
-            or consolidated(agreement, now) is not target
+            or consolidated(agreement, now, self.event_id) is not target
             or (target is AgreementStatus.SETTLED and paid != total)
             or target
             not in {AgreementStatus.SETTLED, AgreementStatus.ACTIVE, AgreementStatus.OVERDUE}
@@ -215,7 +232,18 @@ class DjangoPaymentInbox:
                 charge = PaymentCharge.objects.select_for_update().get(id=charge.id)
             inbox = PaymentWebhookEvent.objects.select_for_update().get(id=event_id)
             inbox.attempts += 1
+            identity_error = charge_identity_error(charge, config, event) if charge else ""
+            if identity_error and event.kind is not EventKind.CONFIRMED:
+                assert charge is not None
+                emit(tenant.id, charge.id, "PaymentEventIdentityRejected", inbox.id, charge.version)
+                self.defer(inbox, identity_error)
+                audit("payment.webhook.process", tenant.id, inbox.id)
+                return inbox.status
             if event.kind not in {EventKind.CONFIRMED, EventKind.REVERSED}:
+                if charge is None:
+                    self.defer(inbox, "UNKNOWN_CHARGE")
+                    audit("payment.webhook.process", tenant.id, inbox.id)
+                    return inbox.status
                 if (
                     charge
                     and charge.status in {"CREATING", "UNKNOWN", "PENDING"}
@@ -235,6 +263,13 @@ class DjangoPaymentInbox:
                 external_transaction_id=event.external_transaction_id,
             ).first()
             if event.kind is EventKind.REVERSED:
+                if fact and (
+                    fact.external_reference != event.external_reference
+                    or fact.external_charge_id != event.external_charge_id
+                ):
+                    self.defer(inbox, "TRANSACTION_IDENTITY_CONFLICT")
+                    audit("payment.webhook.process", tenant.id, inbox.id)
+                    return inbox.status
                 # Reversal evidence remains immutable in inbox + PaymentEvent. No compensation.
                 if not charge:
                     self.defer(inbox, "UNKNOWN_CHARGE")
@@ -313,17 +348,9 @@ class DjangoPaymentInbox:
             allocation = PaymentAllocation.objects.filter(transaction_id=fact.id).first()
             if mismatch:
                 reason = "TRANSACTION_IDENTITY_CONFLICT"
-            elif event.configuration_id != charge.configuration_id:
-                # Rotation may authenticate the same account, but cannot change issuance identity.
-                if (config.provider, config.account, config.creditor_id) != (
-                    charge.provider,
-                    charge.account,
-                    charge.creditor_id,
-                ):
-                    reason = "ACCOUNT_MISMATCH"
-            if not reason and charge.external_id and charge.external_id != event.external_charge_id:
-                reason = "CHARGE_IDENTITY_MISMATCH"
-            elif not reason and event.currency != "BRL":
+            elif identity_error:
+                reason = identity_error
+            if not reason and event.currency != "BRL":
                 reason = "CURRENCY_MISMATCH"
             elif not reason and event.amount_cents != Money(installment.amount, Currency.BRL).cents:
                 reason = (
@@ -399,12 +426,12 @@ class DjangoPaymentInbox:
 
                 assert allocation is not None
                 try:
-                    target = consolidated(agreement, self.clock())
+                    target = consolidated(agreement, self.clock(), inbox.id)
                 except PaymentError:
                     # Missing commercial tolerance cannot authorize activation/regularization.
                     target = AgreementStatus(agreement.status)
                 if target.value != agreement.status:
-                    authority = PersistedPaymentAuthority(allocation.id)
+                    authority = PersistedPaymentAuthority(allocation.id, inbox.id)
                     DjangoAgreementLifecycle(authority, clock=self.clock).transition(
                         tenant.id,
                         agreement.id,
@@ -454,14 +481,18 @@ class DjangoPaymentInbox:
         charge = PaymentCharge.objects.get(id=charge_id)
         with transaction.atomic():
             Tenant.objects.select_for_update().get(id=charge.tenant_id)
-            row = PaymentCharge.objects.select_for_update().get(id=charge.id)
+            row, _ = PaymentQueryRecovery.objects.select_for_update().get_or_create(
+                charge_id=charge.id,
+                tenant_id=charge.tenant_id,
+                defaults={"next_attempt_at": self.clock()},
+            )
             if (
                 row.attempts >= 8
                 or row.next_attempt_at > self.clock()
                 or (row.lease_until and row.lease_until > self.clock())
             ):
                 return "DEFERRED"
-            config = configuration(FinancialConfiguration.objects.get(id=row.configuration_id))
+            config = configuration(FinancialConfiguration.objects.get(id=charge.configuration_id))
             token = uuid4()
             row.attempt_id, row.lease_until = token, self.clock() + timedelta(seconds=60)
             row.attempts += 1
@@ -481,24 +512,28 @@ class DjangoPaymentInbox:
                 ):
                     raise PaymentError("transaction_query_scope_mismatch")
                 self.process(self.receive(event))
+        except (TimeoutError, ConnectionError):
+            failure = "AMBIGUOUS"
         except GatewayError as error:
             failure = error.kind.value
         except PaymentError:
             failure = "INVALID_QUERY"
         with transaction.atomic():
             Tenant.objects.select_for_update().get(id=charge.tenant_id)
-            row = PaymentCharge.objects.select_for_update().get(id=charge.id)
+            row = PaymentQueryRecovery.objects.select_for_update().get(charge_id=charge.id)
             if row.attempt_id != token:
                 return "FENCED"
             row.lease_until = None
             row.next_attempt_at = self.clock() + timedelta(seconds=min(3600, 30 * 2**row.attempts))
-            row.save(update_fields=["lease_until", "next_attempt_at"])
-            audit("payment.charge.recover", row.tenant_id, row.id)
+            row.failure_code = failure
+            row.save(update_fields=["lease_until", "next_attempt_at", "failure_code"])
+            charge.refresh_from_db()
+            audit("payment.charge.recover", row.tenant_id, charge.id)
             emit(
                 row.tenant_id,
-                row.id,
+                charge.id,
                 "PaymentQueryUnavailable" if failure else "PaymentQueryCompleted",
-                row.id,
-                row.version,
+                charge.id,
+                charge.version,
             )
         return failure or "DONE"

@@ -117,14 +117,7 @@ def test_completed_inbox_requires_reconciliation_even_in_sql(world):
 
 
 def test_charge_creation_missing_configuration_fails_without_reservation(world):
-    _, actor, aid, installment, _config, gateway, charges = arrange(world)
-    # A new unconfigured creditor is represented by an absent configuration lookup.
-    from unittest.mock import patch
-
-    with patch(
-        "modules.payments.infrastructure.charges.FinancialConfiguration.objects.filter"
-    ) as query:
-        query.return_value.order_by.return_value.first.return_value = None
-        with pytest.raises(PaymentError, match="payment_configuration_unavailable"):
-            charges.reserve(actor, aid, installment.id, uuid4())
+    _, actor, aid, installment, _config, gateway, charges = arrange(world, with_configuration=False)
+    with pytest.raises(PaymentError, match="payment_configuration_unavailable"):
+        charges.reserve(actor, aid, installment.id, uuid4())
     assert not PaymentCharge.objects.exists() and not gateway.calls

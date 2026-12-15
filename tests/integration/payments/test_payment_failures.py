@@ -14,6 +14,7 @@ from modules.payments.infrastructure.charges import DjangoCharges
 from modules.payments.infrastructure.django.models import (
     OutboxDelivery,
     PaymentCharge,
+    PaymentQueryRecovery,
     PaymentWebhookEvent,
 )
 from modules.payments.infrastructure.outbox import DjangoPaymentOutbox
@@ -60,6 +61,11 @@ def test_recovery_work_guards_avoid_external_effects(world, guard):
     PaymentCharge.objects.filter(id=cid).update(**updates)
     charges.recover(cid)
     assert not gateway.calls and PaymentCharge.objects.get().status == "CREATING"
+    PaymentQueryRecovery.objects.create(
+        tenant_id=PaymentCharge.objects.get().tenant_id,
+        charge_id=cid,
+        **({"next_attempt_at": timezone.now()} | updates),
+    )
     assert DjangoPaymentInbox().query(cid, gateway) == "DEFERRED"
 
 
@@ -151,6 +157,7 @@ def test_recovery_commands_process_reserved_charge_and_query_without_provider(wo
     assert PaymentCharge.objects.get().status == "UNKNOWN"
     PaymentCharge.objects.filter(id=cid).update(next_attempt_at=timezone.now())
     call_command("recover_payments", "transactions", stdout=StringIO())
-    assert PaymentCharge.objects.get().attempts == 2
+    assert PaymentCharge.objects.get().attempts == 1
+    assert PaymentQueryRecovery.objects.get().attempts == 1
     with pytest.raises(CommandError):
         call_command("recover_payments", "charges", limit=0, stdout=StringIO())
