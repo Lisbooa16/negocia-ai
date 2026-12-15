@@ -15,7 +15,6 @@ from modules.agreements.domain.lifecycle import (
     TransitionReason,
 )
 from modules.agreements.infrastructure.django.models import Agreement, Installment
-from modules.agreements.infrastructure.lifecycle import DjangoAgreementLifecycle
 from modules.audit.infrastructure.correlation import correlation_id
 from modules.payments.application.ports import PaymentTransactionReader, PaymentWebhookVerifier
 from modules.payments.domain.contracts import (
@@ -43,7 +42,6 @@ from modules.payments.infrastructure.django.models import (
     PaymentReconciliation,
     PaymentTransaction,
     PaymentWebhookEvent,
-    SettlementHold,
 )
 from modules.shared.domain.currency import Currency
 from modules.shared.domain.money import Money
@@ -254,7 +252,7 @@ class DjangoPaymentInbox:
                     advance(charge, ChargeStatus(event.kind.value), self.clock())
                     charge.pix, charge.qr = "", ""
                     charge.save()
-                self.done(inbox)
+                self.done(inbox, agreement)
                 audit("payment.webhook.process", tenant.id, inbox.id)
                 return "DONE"
             fact = PaymentTransaction.objects.filter(
@@ -288,7 +286,7 @@ class DjangoPaymentInbox:
                         },
                     )
                 emit(tenant.id, charge.id, "PaymentReversed", inbox.id, charge.version)
-                self.done(inbox)
+                self.done(inbox, agreement)
                 audit("payment.reconciliation.divergent", tenant.id, inbox.id)
                 return "DONE"
             mismatch = False
@@ -422,42 +420,11 @@ class DjangoPaymentInbox:
                     tenant.id, charge.id, "PaymentReconciliationDivergent", inbox.id, charge.version
                 )
             else:
-                from modules.payments.infrastructure.overdue import consolidated
+                from modules.payments.infrastructure.consolidation import DjangoPaymentConsolidation
 
-                assert allocation is not None
-                try:
-                    target = consolidated(agreement, self.clock(), inbox.id)
-                except PaymentError:
-                    # Missing commercial tolerance cannot authorize activation/regularization.
-                    target = AgreementStatus(agreement.status)
-                if target.value != agreement.status:
-                    authority = PersistedPaymentAuthority(allocation.id, inbox.id)
-                    DjangoAgreementLifecycle(authority, clock=self.clock).transition(
-                        tenant.id,
-                        agreement.id,
-                        target,
-                        agreement.version,
-                        allocation.id,
-                    )
-                if (
-                    target is AgreementStatus.SETTLED
-                    and not SettlementHold.objects.filter(agreement_id=agreement.id).exists()
-                ):
-                    SettlementHold.objects.create(
-                        tenant_id=tenant.id,
-                        agreement_id=agreement.id,
-                        debt_id=agreement.debt_id,
-                        evidence_id=allocation.id,
-                        balance_version=agreement.balance_version,
-                        created_at=self.clock(),
-                    )
-                    emit(
-                        tenant.id,
-                        agreement.id,
-                        "AgreementSettled",
-                        allocation.id,
-                        agreement.version + 1,
-                    )
+                service = DjangoPaymentConsolidation(self.clock)
+                work = service.request_locked(agreement)
+                service.apply_locked(agreement, work, inbox.id)
             self.done(inbox)
             audit(
                 "payment.reconciliation.divergent" if reason else "payment.reconciliation.match",
@@ -466,9 +433,13 @@ class DjangoPaymentInbox:
             )
             return "DONE"
 
-    def done(self, inbox):
+    def done(self, inbox, agreement=None):
         inbox.status, inbox.processed_at, inbox.failure_code = "DONE", self.clock(), ""
         inbox.save()
+        if agreement is not None:
+            from modules.payments.infrastructure.consolidation import DjangoPaymentConsolidation
+
+            DjangoPaymentConsolidation(self.clock).request_locked(agreement)
 
     def defer(self, inbox, code):
         inbox.failure_code = code

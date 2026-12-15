@@ -164,6 +164,31 @@ class PaymentQueryResume(Scoped):
         ]
 
 
+class PaymentConsolidationWork(Scoped):
+    agreement_id = models.UUIDField(unique=True)
+    status = models.CharField(max_length=12, default="PENDING")
+    requested_at = models.DateTimeField()
+    next_attempt_at = models.DateTimeField()
+    completed_at = models.DateTimeField(null=True)
+    failure_code = models.CharField(max_length=64, default="")
+
+    class Meta:
+        indexes: ClassVar = [
+            models.Index(
+                fields=["status", "next_attempt_at", "id"], name="pay_consolidation_work_idx"
+            )
+        ]
+        constraints: ClassVar = [
+            models.CheckConstraint(
+                condition=(
+                    Q(status="PENDING", completed_at__isnull=True)
+                    | Q(status="DONE", completed_at__isnull=False)
+                ),
+                name="pay_consolidation_state",
+            )
+        ]
+
+
 class PaymentCommand(Scoped):
     customer_id = models.UUIDField()
     installment_id = models.UUIDField()

@@ -11,8 +11,10 @@ from modules.agreements.infrastructure.django.models import OutboxEvent
 from modules.audit.domain.exceptions import AuditUnavailableError
 from modules.payments.domain.contracts import PaymentError
 from modules.payments.infrastructure.charges import DjangoCharges
+from modules.payments.infrastructure.consolidation import DjangoPaymentConsolidation
 from modules.payments.infrastructure.django.models import (
     PaymentCharge,
+    PaymentConsolidationWork,
     PaymentQueryRecovery,
     PaymentWebhookEvent,
 )
@@ -26,7 +28,9 @@ class Command(BaseCommand):
     help = "Recover one bounded payment page. No real provider is composed."
 
     def add_arguments(self, parser):
-        parser.add_argument("kind", choices=["charges", "transactions", "inbox", "projections"])
+        parser.add_argument(
+            "kind", choices=["charges", "transactions", "inbox", "projections", "consolidations"]
+        )
         parser.add_argument("--limit", type=int, default=100)
         parser.add_argument("--cursor", type=UUID)
 
@@ -37,6 +41,10 @@ class Command(BaseCommand):
         rows: QuerySet[Any]
         if kind == "projections":
             rows = OutboxEvent.objects.all()
+        elif kind == "consolidations":
+            rows = PaymentConsolidationWork.objects.filter(
+                status="PENDING", next_attempt_at__lte=timezone.now()
+            )
         elif kind in {"charges", "transactions"}:
             rows = PaymentCharge.objects.filter(
                 status__in=["CREATING", "UNKNOWN", "PENDING", "EXPIRED", "CANCELLED", "CONFIRMED"],
@@ -66,6 +74,8 @@ class Command(BaseCommand):
                     DjangoCharges().recover(pk)
                 elif kind == "transactions":
                     DjangoPaymentInbox().query(pk, UnavailableTransactionReader())
+                elif kind == "consolidations":
+                    DjangoPaymentConsolidation().recover(pk)
                 elif kind == "inbox":
                     DjangoPaymentInbox().process(pk)
                 else:
