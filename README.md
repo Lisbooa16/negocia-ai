@@ -1,5 +1,35 @@
 # Negocia AI
 
+## Consumer Portal & Backoffice — NEG-9
+
+SPA React/TypeScript em `frontend/`, integrada ao Django por REST same-origin.
+Portal consumidor na release 1.0 (NEG-54/55); gestão e recuperação financeira na
+release 1.1 (NEG-56/57). Regras financeiras permanecem no backend.
+
+```powershell
+docker compose up -d --build
+# http://localhost:8080 — frontend estático e proxy
+# Para desenvolvimento com Vite e a API em :8000:
+cd frontend
+npm ci
+npm run dev
+```
+
+Rotas: `/consumer`, `/consumer/debts/:id`, `/consumer/negotiations/:id`,
+`/consumer/agreements`, `/consumer/agreements/:id` e `/backoffice` com carteiras,
+dívidas, importações, políticas e dashboard. Staff usa sessão e memberships
+existentes; não há cadastro público. O acesso público consumidor e o Pix real
+continuam bloqueados até homologação de identidade/delivery/provedor.
+
+`npm run typecheck`, `npm run lint`, `npm run test:coverage`, `npm run build` e
+`npm run e2e` executam as verificações do frontend. OpenAPI exportado pelo Django
+em `frontend/openapi.yaml` gera tipos com `npm run api:generate`. Nenhuma variável
+VITE contém segredos; o dev proxy aceita API_PROXY_TARGET no processo Node local.
+
+Detalhes e composição E2E exclusivamente sintética:
+[runbook](docs/NEG-9-runbook.md), [ADR-028](docs/adr/ADR-028-react-consumer-and-backoffice.md),
+[métricas v1](docs/NEG-57-metricas-v1.md) e [relatório](docs/NEG-9-entrega.md).
+
 ## Payment Management — NEG-8
 
 Infraestrutura local para cobrança Pix independente de provedor, reserva idempotente

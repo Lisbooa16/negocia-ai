@@ -1,0 +1,128 @@
+{
+  "unique_collected_tests": 3767,
+  "full_run": {
+    "passed": 3752,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 2795.75
+  },
+  "supplement": {
+    "passed": 38,
+    "failed": 0,
+    "skipped": 0,
+    "overlap_with_full": 23,
+    "unique_additional": 15,
+    "seconds": 108.16
+  },
+  "coverage_method": "Union observed coverage JSON, validating final-source statement/branch maps.\n\nReporting changed after the full run started, so only the supplement's reporting\nobservations are eligible. No lines/branches are invented or removed to improve a\npercentage. This is needed because pytest-cov did not retain the requested extra\nSQLite data file in this environment; both original JSON artifacts are preserved.\n",
+  "totals": {
+    "covered_lines": 10936,
+    "num_statements": 11207,
+    "covered_branches": 2159,
+    "num_branches": 2340,
+    "lines_pct": 97.58186847506023,
+    "branches_pct": 92.26495726495726,
+    "combined_pct": 96.66346792647819
+  },
+  "modules": {
+    "agreements": {
+      "covered_lines": 720,
+      "num_statements": 720,
+      "covered_branches": 158,
+      "num_branches": 158,
+      "lines_pct": 100.0,
+      "branches_pct": 100.0,
+      "combined_pct": 100.0
+    },
+    "audit": {
+      "covered_lines": 519,
+      "num_statements": 521,
+      "covered_branches": 116,
+      "num_branches": 118,
+      "lines_pct": 99.61612284069098,
+      "branches_pct": 98.30508474576271,
+      "combined_pct": 99.37402190923318
+    },
+    "consumer_access": {
+      "covered_lines": 701,
+      "num_statements": 719,
+      "covered_branches": 123,
+      "num_branches": 144,
+      "lines_pct": 97.49652294853963,
+      "branches_pct": 85.41666666666667,
+      "combined_pct": 95.48088064889919
+    },
+    "debts": {
+      "covered_lines": 2202,
+      "num_statements": 2240,
+      "covered_branches": 352,
+      "num_branches": 376,
+      "lines_pct": 98.30357142857143,
+      "branches_pct": 93.61702127659575,
+      "combined_pct": 97.62996941896024
+    },
+    "identity": {
+      "covered_lines": 958,
+      "num_statements": 968,
+      "covered_branches": 172,
+      "num_branches": 180,
+      "lines_pct": 98.96694214876032,
+      "branches_pct": 95.55555555555556,
+      "combined_pct": 98.43205574912892
+    },
+    "negotiation": {
+      "covered_lines": 1735,
+      "num_statements": 1797,
+      "covered_branches": 462,
+      "num_branches": 522,
+      "lines_pct": 96.54980523094045,
+      "branches_pct": 88.50574712643679,
+      "combined_pct": 94.73911168607158
+    },
+    "payments": {
+      "covered_lines": 1425,
+      "num_statements": 1447,
+      "covered_branches": 274,
+      "num_branches": 296,
+      "lines_pct": 98.47961299239806,
+      "branches_pct": 92.56756756756756,
+      "combined_pct": 97.47561675272519
+    },
+    "policy": {
+      "covered_lines": 1588,
+      "num_statements": 1610,
+      "covered_branches": 340,
+      "num_branches": 356,
+      "lines_pct": 98.63354037267081,
+      "branches_pct": 95.50561797752809,
+      "combined_pct": 98.06714140386572
+    },
+    "reporting": {
+      "covered_lines": 169,
+      "num_statements": 169,
+      "covered_branches": 28,
+      "num_branches": 28,
+      "lines_pct": 100.0,
+      "branches_pct": 100.0,
+      "combined_pct": 100.0
+    },
+    "shared": {
+      "covered_lines": 110,
+      "num_statements": 112,
+      "covered_branches": 46,
+      "num_branches": 46,
+      "lines_pct": 98.21428571428571,
+      "branches_pct": 100.0,
+      "combined_pct": 98.73417721518987
+    },
+    "tenancy": {
+      "covered_lines": 668,
+      "num_statements": 669,
+      "covered_branches": 74,
+      "num_branches": 74,
+      "lines_pct": 99.85052316890882,
+      "branches_pct": 100.0,
+      "combined_pct": 99.86541049798116
+    }
+  }
+}

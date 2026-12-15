@@ -1,0 +1,12 @@
+{
+  "frontend_unit": { "passed": 52, "files": 7, "failed": 0 },
+  "vitest_coverage": { "lines_pct": 47.33, "branches_pct": 45.43, "shared_lines_pct": 93.96 },
+  "synthetic_playwright": { "passed": 16, "failed": 0, "projects": ["desktop", "320px"], "duration_display": "3.4m", "production_csp": true },
+  "public_playwright": { "passed": 15, "failed": 0, "viewports": [320, 375, 768, 1024, 1280] },
+  "typecheck": "passed",
+  "eslint": "passed",
+  "vite_build": "passed",
+  "accessibility": "Automated axe/keyboard/layout checks; not certification",
+  "docker_runtime_uids": { "api": 10001, "frontend": 101 },
+  "controlled_readiness_outages": { "redis": [503, 200], "postgresql": [503, 200] }
+}

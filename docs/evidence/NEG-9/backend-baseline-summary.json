@@ -1,0 +1,21 @@
+{
+  "tests_passed": 3742,
+  "duration_seconds": 2451.74,
+  "totals": {
+    "covered_lines": 10646,
+    "num_statements": 11166,
+    "percent_covered": 94.50288931693584,
+    "percent_covered_display": "95",
+    "missing_lines": 520,
+    "excluded_lines": 318,
+    "percent_statements_covered": 95.3430055525703,
+    "percent_statements_covered_display": "95",
+    "num_branches": 2332,
+    "num_partial_branches": 168,
+    "covered_branches": 2110,
+    "missing_branches": 222,
+    "percent_branches_covered": 90.48027444253859,
+    "percent_branches_covered_display": "90"
+  },
+  "qualification": "Suite collected before implementation; coverage source discovery included files created during execution. Not an isolated source snapshot."
+}
