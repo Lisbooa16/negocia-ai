@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -154,10 +154,21 @@ def test_selection_validation(changes):
 def test_selection_immutable_private_and_derived():
     context = selection()
     assert context.overdue_days == 10
-    assert "4500" not in repr(context)
+    assert "outstanding_amount" not in repr(context)
+    assert str(context.outstanding_amount) not in repr(context)
+    assert repr(context.outstanding_amount) not in repr(context)
     assert replace(context, balance_version=2**40).balance_version == 2**40
     with pytest.raises(FrozenInstanceError):
         context.balance_version = 4
+
+
+@pytest.mark.parametrize("identity_field", ["tenant_id", "debt_id", "creditor_id", "portfolio_id"])
+def test_selection_private_repr_with_amount_like_uuid(identity_field):
+    context = replace(selection(), **{identity_field: UUID("00000000-0000-4000-8000-3f1f7ad4500a")})
+    assert "4500" in repr(context)
+    assert "outstanding_amount" not in repr(context)
+    assert str(context.outstanding_amount) not in repr(context)
+    assert repr(context.outstanding_amount) not in repr(context)
 
 
 def test_candidate_collection_keeps_general_specific_and_equal_priorities():
