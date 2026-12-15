@@ -3,6 +3,15 @@
 .env.*
 !.env.example
 .venv
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/test-results-synthetic
+frontend/playwright-report
+frontend/synthetic-report
+frontend/coverage
+frontend/.e2e-fixture.json
+frontend/.e2e-clock.json
 **/__pycache__
 **/*.py[cod]
 .pytest_cache

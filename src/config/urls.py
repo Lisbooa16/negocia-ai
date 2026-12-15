@@ -2,9 +2,12 @@ from django.conf import settings
 from django.urls import URLPattern, URLResolver, include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from modules.reporting.views import RecoveryView
+
 from .health import liveness, readiness
 
 api_patterns: list[URLPattern | URLResolver] = [
+    path("tenants/<str:tenant_id>/dashboard/recovery/", RecoveryView.as_view()),
     path("consumer/", include("modules.payments.interfaces.api.urls")),
     path("payments/", include("modules.payments.interfaces.api.webhook")),
     path("consumer/", include("modules.agreements.interfaces.api.urls")),
