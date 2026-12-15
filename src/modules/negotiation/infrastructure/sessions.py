@@ -140,6 +140,10 @@ class DjangoSessionRepository:
             if command:
                 row = Session.objects.select_for_update().get(id=command.session_id)
             else:
+                from modules.payments.infrastructure.settlement import settlement_pending
+
+                if settlement_pending(debt.tenant_id, debt.id):
+                    raise NegotiationError("financial_settlement_pending")
                 row = (
                     Session.objects.select_for_update()
                     .filter(debt_id=debt.id, status__in=OPERATING)

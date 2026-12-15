@@ -11,6 +11,7 @@ env = environ.Env()
 
 DEBUG = False
 INSTALLED_APPS = [
+    "modules.payments.infrastructure.django.apps.PaymentsConfig",
     "modules.agreements.infrastructure.django.apps.AgreementsConfig",
     "modules.negotiation.infrastructure.django.apps.NegotiationConfig",
     "modules.policy.infrastructure.django.apps.PolicyConfig",

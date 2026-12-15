@@ -69,6 +69,10 @@ class DjangoEligibilityRepository(DjangoSessionRepository):
         )
 
     def check(self, authenticated, debt, row, now):
+        from modules.payments.infrastructure.settlement import settlement_pending
+
+        if settlement_pending(debt.tenant_id, debt.id):
+            return EligibilityReason.FINANCIAL_SETTLEMENT_PENDING, None
         if entity(row).expired(now):
             return EligibilityReason.SESSION_EXPIRED, None
         if row.status not in OPERATING:
