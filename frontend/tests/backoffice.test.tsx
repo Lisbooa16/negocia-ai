@@ -170,3 +170,45 @@ it("renders a scoped portfolio table without inventing management grants", async
   expect(await screen.findByText("Carteira sintética")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Criar carteira" })).toBeNull();
 });
+
+it("brings consulted debt details into view and focuses the panel", async () => {
+  const scrollIntoView = vi.fn();
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  try {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string) =>
+        Promise.resolve(
+          Response.json(
+            path.includes("/auth/context/")
+              ? identity
+              : {
+                  count: 1,
+                  offset: 0,
+                  limit: 20,
+                  results: [debt("sim700-div-000001")],
+                },
+          ),
+        ),
+      ),
+    );
+    mount("/backoffice/debts");
+    const consult = await screen.findByRole("button", { name: "Consultar" });
+    await userEvent.setup().click(consult);
+    const panel = screen.getByRole("region", { name: "Detalhes da consulta" });
+    expect(panel).toHaveFocus();
+    expect(panel).toHaveTextContent("sim700-div-000001");
+    expect(panel).toHaveTextContent("Saldo informado:");
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "start",
+      behavior: "smooth",
+    });
+    expect(consult).toHaveAttribute("aria-expanded", "true");
+    await userEvent.setup().click(consult);
+    expect(panel).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original;
+  }
+});

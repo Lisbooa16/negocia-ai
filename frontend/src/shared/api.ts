@@ -56,6 +56,7 @@ export class ApiClient {
       body?: unknown;
       key?: string;
       signal?: AbortSignal;
+      timeoutMs?: number;
     } = {},
   ): Promise<T> {
     if (!path.startsWith("/api/v1/") || path.includes(".."))
@@ -70,7 +71,7 @@ export class ApiClient {
       );
     const signal = AbortSignal.any([
       this.lifetime.signal,
-      AbortSignal.timeout(20000),
+      AbortSignal.timeout(options.timeoutMs ?? 20000),
       ...(options.signal ? [options.signal] : []),
     ]);
     if (method !== "GET" && !this.csrf) {

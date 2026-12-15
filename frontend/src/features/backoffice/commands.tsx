@@ -129,7 +129,7 @@ export function ImportForm({
       return api.request(
         `/api/v1/tenants/${membership.tenant_id}/portfolios/${portfolioId}/imports/`,
         z.object({ replayed: z.boolean(), batch }),
-        { method: "POST", body, key },
+        { method: "POST", body, key, timeoutMs: 120000 },
       );
     },
     onSuccess: (result) => setBatchId(result.batch.id),

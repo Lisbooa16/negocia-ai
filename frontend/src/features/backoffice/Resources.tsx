@@ -1,5 +1,5 @@
 import { portfolioSchema, debtSchema, policySchema } from "./contracts";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useBoundary } from "../../shared/boundary";
 import { page } from "../../shared/contracts";
@@ -26,6 +26,14 @@ export default function Resources({
   const [offset, setOffset] = useState(0);
   const [status, setStatus] = useState("");
   const [selected, setSelected] = useState("");
+  const details = useRef<HTMLDivElement>(null);
+  function showDetails() {
+    details.current?.focus({ preventScroll: true });
+    details.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  useEffect(() => {
+    if (selected) showDetails();
+  }, [selected]);
   const [creating, setCreating] = useState(false);
   const permission =
     kind === "imports"
@@ -163,7 +171,16 @@ export default function Resources({
                       <td>
                         <Button
                           variant="secondary"
-                          onClick={() => setSelected(item.id)}
+                          aria-expanded={selected === item.id}
+                          aria-controls={
+                            selected === item.id
+                              ? "resource-details"
+                              : undefined
+                          }
+                          onClick={() => {
+                            setSelected(item.id);
+                            if (selected === item.id) showDetails();
+                          }}
                         >
                           {kind === "imports"
                             ? "Selecionar carteira"
@@ -184,55 +201,66 @@ export default function Resources({
               setOffset(value);
             }}
           />
-          {selected &&
-            query.data.results
-              .filter((item) => item.id === selected)
-              .map((item) => (
-                <Card key={item.id}>
-                  <h2>
-                    {"name" in item ? item.name : item.external_reference}
-                  </h2>
-                  <p>Identificador: {item.id}</p>
-                  <p>Credor: {item.creditor_id}</p>
-                  {kind === "imports" ? (
-                    <ImportForm membership={membership} portfolioId={item.id} />
-                  ) : "outstanding_amount" in item ? (
-                    <>
-                      <p>Saldo informado: {money(item.outstanding_amount)}</p>
-                      <p>Vencimento: {item.due_date}</p>
-                      {item.status === "OPEN" &&
-                        membership.permissions.includes(
-                          "debt:balance:update",
-                        ) && (
-                          <BalanceForm
-                            membership={membership}
-                            debtId={item.id}
-                            version={item.balance_version}
-                            onSuccess={() => void query.refetch()}
-                          />
-                        )}
-                    </>
-                  ) : "latest_version" in item ? (
-                    <PolicyVersions
-                      membership={membership}
-                      policy={item}
-                      onSuccess={() => void query.refetch()}
-                    />
-                  ) : (
-                    <>
-                      <p>Situação: {item.status}</p>
-                      {membership.permissions.includes("portfolio:update") &&
-                        "name" in item && (
-                          <PortfolioEditor
-                            membership={membership}
-                            portfolio={item}
-                            onSuccess={() => void query.refetch()}
-                          />
-                        )}
-                    </>
-                  )}
-                </Card>
-              ))}
+          <div
+            id="resource-details"
+            ref={details}
+            tabIndex={-1}
+            role={selected ? "region" : undefined}
+            aria-label={selected ? "Detalhes da consulta" : undefined}
+          >
+            {selected &&
+              query.data.results
+                .filter((item) => item.id === selected)
+                .map((item) => (
+                  <Card key={item.id}>
+                    <h2>
+                      {"name" in item ? item.name : item.external_reference}
+                    </h2>
+                    <p>Identificador: {item.id}</p>
+                    <p>Credor: {item.creditor_id}</p>
+                    {kind === "imports" ? (
+                      <ImportForm
+                        membership={membership}
+                        portfolioId={item.id}
+                      />
+                    ) : "outstanding_amount" in item ? (
+                      <>
+                        <p>Saldo informado: {money(item.outstanding_amount)}</p>
+                        <p>Vencimento: {item.due_date}</p>
+                        {item.status === "OPEN" &&
+                          membership.permissions.includes(
+                            "debt:balance:update",
+                          ) && (
+                            <BalanceForm
+                              membership={membership}
+                              debtId={item.id}
+                              version={item.balance_version}
+                              onSuccess={() => void query.refetch()}
+                            />
+                          )}
+                      </>
+                    ) : "latest_version" in item ? (
+                      <PolicyVersions
+                        membership={membership}
+                        policy={item}
+                        onSuccess={() => void query.refetch()}
+                      />
+                    ) : (
+                      <>
+                        <p>Situação: {item.status}</p>
+                        {membership.permissions.includes("portfolio:update") &&
+                          "name" in item && (
+                            <PortfolioEditor
+                              membership={membership}
+                              portfolio={item}
+                              onSuccess={() => void query.refetch()}
+                            />
+                          )}
+                      </>
+                    )}
+                  </Card>
+                ))}
+          </div>
         </>
       )}
     </>
