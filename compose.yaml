@@ -1,5 +1,12 @@
 # Development only: source mounts and Django's reloader are intentional.
 services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
   api:
     build: .
     command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]

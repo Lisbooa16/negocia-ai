@@ -58,6 +58,11 @@ htmlcov/
 .tox/
 .nox/
 .coverage
+/baseline-postgres-neg9.json
+/final-neg9.json
+/extra-neg9.json
+/verified-neg9.json
+/benchmark-neg9.json
 .coverage.*
 .cache
 nosetests.xml
@@ -179,3 +184,4 @@ cython_debug/
 schema.yml
 staticfiles/
 *.vscode
+docker-neg9-smoke.json

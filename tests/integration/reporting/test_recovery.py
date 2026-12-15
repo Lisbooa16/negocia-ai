@@ -66,6 +66,7 @@ def test_roles_empty_and_foreign_filter(world):
     assert result.status_code == 200
     assert result.json()["metrics"]["gross_received_amount"] == "0.00"
     assert result.json()["series"] == []
+    assert client.get(path(world[0]) + "&date_from=2026-01-01").status_code == 400
 
 
 @pytest.mark.parametrize(
@@ -117,6 +118,8 @@ def test_consumer_session_and_agreement_listing_are_owned(world, consumer_client
     session = consumer_client.get("/api/v1/consumer/auth/session/")
     assert session.status_code == 200
     assert set(session.json()) == {"authenticated", "identity_scope"}
+    assert consumer_client.get("/api/v1/consumer/auth/session/?tenant_id=other").status_code == 400
+    assert consumer_client.get("/api/v1/consumer/agreements/?limit=1&limit=2").status_code == 400
     listing = consumer_client.get("/api/v1/consumer/agreements/")
     assert listing.status_code == 200 and listing.json()["count"] == 1
     assert listing.json()["results"][0]["id"] == str(aid)
@@ -223,3 +226,13 @@ def test_uncorrelated_fact_is_visible_only_in_tenant_population(world):
     scoped = client.get(path(world[0]) + f"&creditor_id={charge.creditor_id}").json()
     assert scoped["pending_correlation"] is None
     assert scoped["metrics"]["gross_received_amount"] == "0.00"
+
+
+def test_openapi_keeps_consumer_identity_and_financial_report_contracts_distinct():
+    response = APIClient().get("/api/v1/schema/?format=json")
+    assert response.status_code == 200
+    schemas = response.json()["components"]["schemas"]
+    assert set(schemas["RecoveryPeriod"]["properties"]) == {"from", "to", "timezone"}
+    assert "identity_scope" in schemas["ConsumerSessionResponse"]["properties"]
+    assert "debt_id" in schemas["SessionResponse"]["properties"]
+    assert "pending_correlation" in schemas["RecoveryResponse"]["properties"]

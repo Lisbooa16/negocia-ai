@@ -27,3 +27,19 @@ def test_missing_redis_configuration_fails_closed(settings):
     settings.LOGIN_REDIS_URL = ""
     with pytest.raises(ReportingUnavailable):
         consume(1, "synthetic-tenant")
+
+
+def test_unsupported_database_does_not_release_financial_metrics(monkeypatch):
+    from types import SimpleNamespace
+
+    from rest_framework.test import APIRequestFactory, force_authenticate
+
+    from modules.identity.infrastructure.django.models import User
+    from modules.reporting.views import RecoveryView
+
+    monkeypatch.setattr("modules.reporting.views.connection", SimpleNamespace(vendor="sqlite"))
+    request = APIRequestFactory().get("/api/v1/tenants/synthetic/dashboard/recovery/")
+    force_authenticate(request, user=User())
+    response = RecoveryView.as_view()(request, tenant_id="synthetic")
+    assert response.status_code == 503
+    assert response.data == {"code": "reporting_unavailable"}

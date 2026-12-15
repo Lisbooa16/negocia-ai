@@ -17,7 +17,7 @@ class AgreementQuery(StrictSerializer):
 
     def to_internal_value(self, data):
         if hasattr(data, "getlist") and any(len(data.getlist(key)) != 1 for key in data):
-            raise serializers.ValidationError("Repeated parameter")
+            raise serializers.ValidationError({"non_field_errors": ["Repeated parameter"]})
         return super().to_internal_value(data)
 
 

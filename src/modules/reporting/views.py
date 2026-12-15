@@ -21,7 +21,7 @@ class RecoveryQuery(StrictSerializer):
 
     def to_internal_value(self, data):
         if hasattr(data, "getlist") and any(len(data.getlist(key)) != 1 for key in data):
-            raise serializers.ValidationError("Repeated filter")
+            raise serializers.ValidationError({"non_field_errors": ["Repeated filter"]})
         return super().to_internal_value(data)
 
     def validate(self, attrs):
