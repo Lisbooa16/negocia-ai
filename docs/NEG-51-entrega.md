@@ -27,3 +27,7 @@ resposta. Métricas e checks finais estão no [relatório NEG-8](NEG-8-entrega.m
 Emissão real e regras de elegibilidade/antecipação/ordem/atraso permanecem bloqueadas
 por adapters indisponíveis até aprovação. Não existe Pix real ou fake selecionável
 em runtime. Detalhes: [ADR-027](adr/ADR-027-recoverable-payment-management.md).
+
+Review PR #27: orçamento da consulta financeira separado da recuperação de emissão;
+pendências correlacionadas não bloqueiam obrigações sem relação. Evidências no
+[relatório de correções](NEG-8-PR27-correcoes.md).

@@ -25,3 +25,7 @@ imutável, PAID, terminal, ambiguidade, rollback, reexecução, atraso remanesce
 regularização e concorrência observada no PostgreSQL nas duas ordens.
 Resultados: [NEG-8](NEG-8-entrega.md). Procedimentos: [runbook](NEG-8-runbook.md).
 Decisões: [ADR-027](adr/ADR-027-recoverable-payment-management.md).
+
+Review PR #27: avaliação efetiva de atraso compartilhada com a consolidação e
+bloqueio de pendências no escopo comprovável. Evidências no
+[relatório de correções](NEG-8-PR27-correcoes.md).

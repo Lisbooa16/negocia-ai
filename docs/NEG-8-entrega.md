@@ -7,6 +7,10 @@ Jira NEG-8/50/51/52/53 consultado somente para leitura. Sem push, PR, consulta d
 merge, mudança de status ou sprint. Documentação por card: [50](NEG-50-entrega.md),
 [51](NEG-51-entrega.md), [52](NEG-52-entrega.md), [53](NEG-53-entrega.md).
 
+Correções posteriores ao review da PR #27: [relatório de correções](NEG-8-PR27-correcoes.md).
+As métricas abaixo descrevem a entrega original `95323f5`; os resultados da revisão
+estão separados nesse relatório.
+
 ## Resultado e disponibilidade
 
 O escopo técnico local inclui contratos independentes e tipados, configuração
@@ -273,7 +277,7 @@ precisa de autoridade e operações específicas para tratar divergência/baixa/
 do hold, sem reescrever fatos nem reconstruir termos aceitos.
 
 Serialização por tenant e bloqueio conservador por inbox pendente limitam throughput.
-Oito tentativas compartilhadas por cobrança podem exigir orçamento operacional
-específico no adapter homologado. Não há retenção jurídica definida, purge, alertas
+Emissão e consulta financeira possuem orçamentos independentes de oito tentativas;
+a consulta esgotada admite retomada operacional auditada. Não há retenção jurídica definida, purge, alertas
 externos ou SLA. Logs e métricas evitam PII, mas IDs históricos ainda exigem acesso
 restrito e governança de backups. Não há proteção absoluta contra administrador SQL.

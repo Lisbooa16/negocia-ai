@@ -56,6 +56,36 @@ Se o gateway criou a cobrança e o acordo tornou-se inelegível, conservar refer
 falha INELIGIBLE_AFTER_EFFECT e código oculto; cancelamento/compensação requerem
 contrato e autoridade aprovados, ainda não implementados.
 
+## Esgotamento da consulta financeira
+
+`transactions` tem orçamento próprio em PaymentQueryRecovery: oito tentativas por
+geração, lease de 60 s, token de fencing e backoff próprios. `charges` não consome
+esse orçamento. Consulte geração/tentativas/failure_code e a referência original.
+Mesmo com emissão esgotada, a descoberta financeira pode consultar pagamentos.
+
+Após investigação e autorização operacional registrada, um operador com acesso
+restrito ao runtime pode executar, substituindo os identificadores sintéticos:
+
+```sh
+python manage.py resume_payment_query TENANT_UUID CHARGE_UUID \
+  --expected-generation 1 \
+  --authorization-reference ticket:INC-123 \
+  --operator-reference operator:123
+python manage.py recover_payments transactions --limit 100
+```
+
+Não é endpoint público nem concessão de permissão financeira ao consumidor/staff.
+O controle de acesso é a permissão restrita de execução no runtime; referências
+externas de autorização devem ser conferidas pelo processo operacional, pois o
+comando não consulta um sistema de tickets. Usar IDs técnicos sem PII/segredos.
+A retomada exige orçamento esgotado, geração atual e ausência de lease ativo. Grava
+registro imutável, auditoria e outbox no mesmo commit. Um erro de auditoria desfaz
+inteiramente a retomada. Repetição com geração antiga é recusada; novos workers
+usam outro token. Não muda cobranças, chaves, alocações, projeções ou fatos.
+Não há reset automático, retomada de emissão esgotada ou liberação de blocking.
+A investigação de emissão conserva a mesma referência, e a consulta independente
+permite descobrir pagamentos sem repetir uma emissão incerta.
+
 ## Inbox, conflitos e dinheiro divergente
 
 | Situação | Procedimento seguro |

@@ -26,3 +26,7 @@ Evidências: testes de fluxo/SQL/races/recovery/API em `tests/integration/paymen
 benchmarks de CASH/12/24/entrada e corridas nas duas ordens em `docs/benchmarks/`.
 Resultados completos no [relatório NEG-8](NEG-8-entrega.md); operação no
 [runbook](NEG-8-runbook.md) e decisões no [ADR-027](adr/ADR-027-recoverable-payment-management.md).
+
+Review PR #27: validação de identidade comum a todos os eventos, pagamento final
+preservado mesmo com divergência anterior e consulta financeira independente com
+retomada auditada. Evidências no [relatório de correções](NEG-8-PR27-correcoes.md).

@@ -54,7 +54,8 @@ contrato aprovado de liberação/substituição. O índice parcial cobre `blocki
 e uma check mantém essa flag verdadeira inclusive em EXPIRED/CANCELLED/FAILED.
 Um lease vencido autoriza adquirir trabalho, nunca comprova ausência de cobrança.
 
-Cobranças têm até oito tentativas compartilhadas de recuperação/consulta financeira,
+A recuperação de emissão tem até oito tentativas próprias. A consulta financeira
+usa PaymentQueryRecovery com orçamento, agenda, lease e token independentes,
 backoff de `min(3600, 30 * 2**attempts)` segundos e próxima execução persistida.
 Esgotamento exige investigação operacional. Não há reset automático ou nova chave.
 CREATING abandonada, crash após efeito externo e rollback de finalização continuam
@@ -108,7 +109,13 @@ incompatível, em acordo terminal/suspenso e duplicados viram divergências estr
 Não há saldo residual, realocação ou reembolso automático. Estorno é evidência
 separada, com divergência; conserva pagamento, alocação e estado histórico.
 
-Consulta financeira tem lease e tentativas persistidas na cobrança. Seus resultados
+Consulta financeira tem lease e tentativas persistidas em PaymentQueryRecovery.
+Esgotar emissão não impede consulta. A geração de consulta esgotada pode ser
+retomada pelo comando restrito resume_payment_query, com referência de autorização
+e operador, geração esperada, lease vencido, auditoria e registro PaymentQueryResume
+append-only. Não se modifica cobrança, chave ou fato financeiro. O acesso restrito
+ao runtime é a autoridade operacional; referências externas não são verificadas
+automaticamente em sistemas de tickets. Seus resultados
 passam por receive/process, o mesmo caminho do webhook. Nem falta de callback nem
 status genérico do gateway são prova suficiente de quitação.
 
@@ -170,9 +177,13 @@ plataforma, sem introduzir Celery. Retomar cursores por fluxo; reiniciar varredu
 quando uma passagem terminar. O cronograma tem no máximo 25 obrigações; nenhuma
 consulta materializa todo o histórico financeiro em Python.
 
-Serialização por tenant reduz paralelismo dentro de um cliente. A inbox pendente é
-tratada conservadoramente no escopo do tenant e pode adiar operações não relacionadas.
-Retentativas compartilhadas são deliberadamente limitadas; a integração real deverá
+Serialização por tenant reduz paralelismo dentro de um cliente. Recebimentos com
+referência conhecida bloqueiam sua obrigação/acordo. Referências desconhecidas
+bloqueiam conservadoramente o credor da conta verificada, sem afetar outros credores.
+A avaliação effective_overdue é comum ao scheduler e à consolidação. Data vencida
+ambígua não autoriza atraso; divergência anterior impede quitação sem reverter o
+último pagamento válido. Conta/credor/referência/ID externo são conferidos em todos
+os eventos. Os orçamentos independentes são limitados; a integração real deverá
 dimensionar polling, alertas e capacidade sem ampliar garantias do fornecedor.
 SQL privilegiado pode desabilitar triggers; não há RLS/WORM nem alegação de
 conformidade jurídica/bancária/LGPD integral. Evidência mínima é preservada sem purge
